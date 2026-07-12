@@ -44,11 +44,29 @@ python3 flprender.py --format wav ~/Desktop/"FL Studio Projects"
 python3 flprender.py "~/Desktop/FL Studio Projects/2026/feb2/feb2.flp"
 python3 flprender.py --limit 5 ~/Desktop/"FL Studio Projects"
 
-# Also copy all rendered files into one folder
-python3 flprender.py --collect ~/Desktop/rendered ~/Desktop/"FL Studio Projects"
+# Skip the destination question too
+python3 flprender.py --dest ~/Desktop/rendered_beats ~/Desktop/"FL Studio Projects"
 ```
 
 You can point it at a folder (scanned recursively) or a single `.flp` file.
+
+## Web player (listen without rendering)
+
+To just open the player page for your rendered files — no scanning, no FL
+Studio, no rendering:
+
+```bash
+python3 ~/Desktop/flprender/flprender.py --serve --dest ~/Desktop/rendered_beats
+```
+
+It prints the URL (usually `http://localhost:8765/`; add `--port N` to pick a
+port). The page lists everything in the folder — ★ favorites first, then 👎
+delete-marked tracks, then the rest newest first — with in-browser playback, a
+1/2/3-column view menu, and auto-refresh as new files land. Stars and dislikes
+persist to `favorites.txt` / `dislikes.txt` in the folder. Ctrl+C stops it.
+
+During a render run this same player starts automatically, so you only need
+this command when you want to browse or listen later.
 
 ## Behavior
 
