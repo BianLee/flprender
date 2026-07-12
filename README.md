@@ -2,6 +2,8 @@
 
 ![flprender demo](flpRender_demo.png)
 
+**[▶ Watch the demo video](demovid.mov)**
+
 Batch-render every FL Studio project (`.flp`) under a folder to audio.
 
 ## Getting started (this is the normal way to use it)
