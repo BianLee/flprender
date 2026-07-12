@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
-"""
-flprender_gui — simple GUI front-end for flprender.py (macOS).
+"""GUI front-end for flprender: folder pickers, options, live progress log.
 
-Pick the FLP folder and output folder with native dialogs, hit Start, watch
-progress. Runs flprender.py headless under the hood, so all its behavior
-(pre-scan, skip lists, stall detection, web player) is identical to the CLI.
+Runs flprender.py headless or assisted under the hood, so all behavior
+(pre-scan, skip list, stall detection, web player) matches the CLI.
 """
 
 import subprocess
@@ -17,7 +15,7 @@ from tkinter import filedialog, messagebox, ttk
 
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
-from flprender import installed_fl_apps  # noqa: E402
+from flstudio import installed_apps  # noqa: E402
 
 CLI = HERE / "flprender.py"
 DEFAULT_SRC = Path.home() / "Desktop" / "FL Studio Projects"
@@ -34,7 +32,6 @@ class App:
         frm = ttk.Frame(root, padding=12)
         frm.pack(fill="both", expand=True)
 
-        # folder pickers
         picks = ttk.Frame(frm)
         picks.pack(fill="x")
         picks.columnconfigure(1, weight=1)
@@ -49,7 +46,6 @@ class App:
         ttk.Entry(picks, textvariable=self.dest).grid(row=1, column=1, sticky="ew", padx=6)
         ttk.Button(picks, text="Choose…", command=self.pick_dest).grid(row=1, column=2)
 
-        # render mode
         modes = ttk.Frame(frm)
         modes.pack(fill="x", pady=(10, 0))
         self.mode = tk.StringVar(value="headless")
@@ -60,14 +56,13 @@ class App:
                         text="Full quality (assisted) — FL opens each project; "
                              "you do File → Export with HQ on").pack(anchor="w")
 
-        # options
         opts = ttk.Frame(frm)
         opts.pack(fill="x", pady=(8, 0))
         ttk.Label(opts, text="Format:").pack(side="left")
         self.fmt = tk.StringVar(value="mp3")
         ttk.Combobox(opts, textvariable=self.fmt, state="readonly", width=6,
                      values=["mp3", "wav", "flac", "ogg"]).pack(side="left", padx=(4, 16))
-        fl_versions = [Path(a).stem for a in installed_fl_apps()]
+        fl_versions = [Path(a).stem for a in installed_apps()]
         ttk.Label(opts, text="FL version:").pack(side="left")
         self.fl_app = tk.StringVar(value=fl_versions[0] if fl_versions else "")
         ttk.Combobox(opts, textvariable=self.fl_app, state="readonly", width=15,
@@ -77,7 +72,6 @@ class App:
         self.retry = tk.BooleanVar()
         ttk.Checkbutton(opts, text="Retry previously skipped", variable=self.retry).pack(side="left")
 
-        # buttons
         btns = ttk.Frame(frm)
         btns.pack(fill="x", pady=10)
         self.start_btn = ttk.Button(btns, text="Start Rendering", command=self.start)
@@ -89,7 +83,6 @@ class App:
         self.skip_btn.pack(side="left", padx=(0, 8))
         ttk.Button(btns, text="Open Player", command=lambda: webbrowser.open("http://localhost:8765/")).pack(side="left")
 
-        # log
         self.log = tk.Text(frm, height=16, state="disabled", wrap="word",
                            font=("Menlo", 11))
         self.log.pack(fill="both", expand=True)
@@ -118,7 +111,7 @@ class App:
         self.log.configure(state="disabled")
 
     def start(self):
-        if self.proc and self.proc.poll() is None:  # previous run's player still up
+        if self.proc and self.proc.poll() is None:
             self.proc.terminate()
         src, dest = self.src.get().strip(), self.dest.get().strip()
         if not src or not Path(src).exists():
@@ -142,8 +135,6 @@ class App:
                                      stderr=subprocess.STDOUT, text=True)
         self.start_btn.configure(state="disabled")
         self.stop_btn.configure(state="normal")
-        # in assisted mode the CLI skips the current project when it reads a
-        # newline on stdin — the Skip Current button sends one
         self.skip_btn.configure(state="normal" if self.mode.get() == "gui" else "disabled")
         self.status.set("rendering…  (player: http://localhost:8765/)")
         threading.Thread(target=self.pump, daemon=True).start()
@@ -159,8 +150,6 @@ class App:
     def pump(self):
         for line in self.proc.stdout:
             self.root.after(0, self.append, line)
-            # after the summary the CLI stays alive to keep serving the player;
-            # treat that as done so Start becomes available again
             if line.startswith("rendered "):
                 self.root.after(0, self.summary_done)
         code = self.proc.wait()
@@ -180,8 +169,7 @@ class App:
     def stop(self):
         if self.proc and self.proc.poll() is None:
             self.proc.terminate()
-            # the renderer may leave an FL instance mid-render; clean it up
-            subprocess.run(["pkill", "-f", "MacOS/OsxFL"], capture_output=True)
+            subprocess.run(["pkill", "-x", "OsxFL"], capture_output=True)
             self.append("\n--- stopped ---\n")
 
     def on_close(self):

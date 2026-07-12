@@ -1,0 +1,108 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>flprender player</title>
+<style>
+  body { font-family: -apple-system, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; background:#fff; color:#111; }
+  body[data-cols="2"] { max-width: 1150px; }
+  body[data-cols="3"] { max-width: 1600px; }
+  h1 { font-size: 1.2rem; } .muted { color:#777; font-size:.85rem; }
+  header { display:flex; align-items:baseline; justify-content:space-between; gap:1rem; }
+  #cols { border:1px solid #ccc; border-radius:4px; background:#fff; color:#555;
+          font-size:.8rem; padding:.2rem .3rem; cursor:pointer; }
+  #list { display:grid; grid-template-columns:repeat(var(--cols,1), 1fr);
+          column-gap:1.5rem; }
+  .row { padding:.6rem 0; border-bottom:1px solid #e2e2e2; min-width:0; }
+  .row .name { margin-bottom:.3rem; word-break:break-all; }
+  .new { color:#1a8f1a; font-size:.75rem; margin-left:.5rem; }
+  .star, .dis { border:none; background:none; cursor:pointer; font-size:1.05rem;
+          padding:0 .35rem 0 0; color:#bbb; vertical-align:-1px; }
+  .star.on { color:#e6a800; }
+  .dis { font-size:.95rem; filter:grayscale(1); opacity:.45; }
+  .dis.on { filter:none; opacity:1; }
+  audio { width:100%; height:32px; }
+</style>
+<header>
+  <h1>flprender <span class="muted">— ★ favorites on top, then newest first (auto-refreshes)</span></h1>
+  <select id="cols">
+    <option value="1">1 column</option>
+    <option value="2">2 columns</option>
+    <option value="3">3 columns</option>
+  </select>
+</header>
+<div id="list"></div>
+<script>
+let known = new Set(), first = true;
+
+function setCols(n) {
+  document.body.dataset.cols = n;
+  document.documentElement.style.setProperty('--cols', n);
+  localStorage.setItem('cols', n);
+  document.getElementById('cols').value = n;
+}
+document.getElementById('cols').onchange = e => setCols(e.target.value);
+setCols(localStorage.getItem('cols') || 1);
+
+function makeRow(f) {
+  const div = document.createElement('div');
+  div.className = 'row';
+  const star = document.createElement('button');
+  star.className = 'star';
+  star.title = 'favorite (pins to top on next page load)';
+  const dis = document.createElement('button');
+  dis.className = 'dis';
+  dis.textContent = '\u{1F44E}';
+  dis.title = 'mark to delete (pins below favorites on next page load)';
+  const apply = (state) => {
+    star.textContent = state.fav ? '★' : '☆';
+    star.classList.toggle('on', state.fav);
+    dis.classList.toggle('on', state.dislike);
+  };
+  apply(f);
+  const toggle = (endpoint) => async () => {
+    try {
+      apply(await (await fetch(endpoint + '?name=' + encodeURIComponent(f.name),
+                               {method: 'POST'})).json());
+    } catch (e) {}
+  };
+  star.onclick = toggle('/fav');
+  dis.onclick = toggle('/dislike');
+  const name = document.createElement('div');
+  name.className = 'name';
+  name.append(star, dis, f.name);
+  if (!first) name.insertAdjacentHTML('beforeend', '<span class="new">NEW</span>');
+  name.insertAdjacentHTML('beforeend', ` <span class="muted">rendered ${f.time}</span>`);
+  const audio = document.createElement('audio');
+  audio.controls = true; audio.preload = 'none';
+  audio.src = '/f/' + encodeURIComponent(f.name);
+  div.append(name, audio);
+  return div;
+}
+
+let pinned = 0;
+
+async function refresh() {
+  try {
+    const files = await (await fetch('/list')).json();
+    const list = document.getElementById('list');
+    if (first) {
+      const favs = [], dis = [], rest = [];
+      for (const f of files) {
+        known.add(f.name);
+        (f.fav ? favs : f.dislike ? dis : rest).push(f);
+      }
+      for (const group of [favs, dis, rest])
+        for (const f of group.reverse()) list.append(makeRow(f));
+      pinned = favs.length + dis.length;
+      first = false;
+    } else {
+      for (const f of files) {
+        if (known.has(f.name)) continue;
+        known.add(f.name);
+        list.insertBefore(makeRow(f), list.children[pinned] || null);
+      }
+    }
+  } catch (e) {}
+  setTimeout(refresh, 3000);
+}
+refresh();
+</script>
