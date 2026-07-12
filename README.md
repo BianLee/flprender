@@ -1,0 +1,103 @@
+# flprender
+
+Batch-render every FL Studio project (`.flp`) under a folder to audio, using
+FL Studio 2024. When you run it, it asks how you want to render:
+
+- **Headless** — FL runs hidden and renders every project automatically, one at
+  a time, no clicking. Fast and unattended. Uses FL's command-line render, which
+  **cannot** enable "HQ for all plugins", so some projects have mild
+  aliasing/crackle. This is *preview/reference* quality — great for cataloging
+  which project sounds like what.
+- **GUI (assisted)** — FL opens each project on screen so you can export at full
+  quality with "HQ for all plugins" on (identical to a normal manual export).
+  You click File → Export for each one; the tool manages the queue, skips
+  finished projects, collapses split-mixer stems, and auto-advances when it sees
+  the output file. Slower and needs you at the machine, but full quality.
+
+> **Why two modes?** FL's high-quality plugin rendering ("HQ for all plugins")
+> is a toggle that only exists in the Export *dialog*. The command-line render
+> has no dialog and no flag for it, so headless renders are inherently
+> draft-quality. Matching a manual export requires driving the GUI. (Verified by
+> A/B: unchecking "HQ for all plugins" in a manual export reproduces the exact
+> crackle the headless render has.)
+
+## Usage
+
+```bash
+# Ask for the mode, then render everything to mp3 (skips already-rendered)
+python3 flprender.py ~/Desktop/"FL Studio Projects"
+
+# Force a mode without the prompt
+python3 flprender.py --mode headless ~/Desktop/"FL Studio Projects"
+python3 flprender.py --mode gui ~/Desktop/"FL Studio Projects"
+
+# See what would be rendered without doing it
+python3 flprender.py --dry-run ~/Desktop/"FL Studio Projects"
+
+# Scan all projects for missing samples (no rendering, ~1s)
+python3 flprender.py --check ~/Desktop/"FL Studio Projects"
+
+# WAV instead of mp3 (default is mp3)
+python3 flprender.py --format wav ~/Desktop/"FL Studio Projects"
+
+# Just one project, or the first N pending (quick test)
+python3 flprender.py "~/Desktop/FL Studio Projects/2026/feb2/feb2.flp"
+python3 flprender.py --limit 5 ~/Desktop/"FL Studio Projects"
+
+# Also copy all rendered files into one folder
+python3 flprender.py --collect ~/Desktop/rendered ~/Desktop/"FL Studio Projects"
+```
+
+You can point it at a folder (scanned recursively) or a single `.flp` file.
+
+## Behavior
+
+- Default output is **mp3**, landing next to each project: `song.flp` →
+  `song.mp3`. Use `--format wav` (or `flac`, `ogg`) to change it.
+- A project whose audio is already newer than its `.flp` is skipped, so
+  re-running resumes where it left off. `--force` re-renders everything.
+- **Split mixer tracks:** if a project has that export option saved, FL writes a
+  stem per mixer insert (`_Insert 1`…, `_Current`, `_Master`). The tool keeps
+  `_Master` (the full mixdown) as the single `song.mp3` and deletes the stems.
+  Pass `--keep-stems` to move them into a `song_stems/` folder instead.
+- FL's auto-backups (`Backup/` folders, "autosaved"/"overwritten" files) are
+  skipped unless you pass `--include-backups`.
+- Projects render one at a time. Headless mode gives each a 5-minute hard
+  timeout (`--timeout`, default 300s) and one retry (`--retries`); FL is
+  crash-prone, so failures are often transient. Real renders finish in well
+  under 3 minutes — the timeout is just a backstop for a genuine hang. Most
+  stuck projects are caught much sooner by the idle-stall detector (below).
+- The tool refuses to start while FL Studio is already open, so it never fights
+  a live session.
+- Projects with an **empty playlist** (unused templates) render one bar of
+  silence — that's FL, not a bug.
+
+## Known gotchas
+
+- **Missing samples — detected up front:** before rendering, every `.flp` is
+  parsed directly (no FL needed, ~1s for hundreds of projects) and each
+  referenced sample path is checked on disk. Projects with missing samples are
+  **skipped and listed** with exactly which files are gone; render them anyway
+  (with those sounds absent) via `--render-anyway`. Run `--check` to only scan
+  and report without rendering. The count matches FL's own "N samples could
+  not be located" dialog.
+  **The pre-scan isn't perfect:** it only sees audio files loaded into
+  sampler/audio-clip channels. Content referenced *inside* a plugin — FLEX
+  packs (e.g. `Essential Guitars.flexpack`), VST preset banks, Kontakt
+  libraries — is stored in opaque plugin state and can't be checked, so a
+  project can pass the scan and still be missing sounds (or stall) at render
+  time. The runtime stall detector is the safety net for those.
+- **Missing plugins / load stalls:** missing *plugins* can't be pre-scanned the
+  same way. If FL stalls at load (idle CPU, no output for ~40s), the tool kills
+  it and lists the project under "stalled at load, likely missing plugin".
+  These aren't retried — the failure is deterministic. FL may briefly surface
+  on screen for its dialog; there's no CLI flag to suppress that.
+- **Quality:** headless = draft quality (see the two-modes note above). Use GUI
+  mode for anything you need at full quality.
+
+## Why the symlink dance in the code
+
+FL Studio's CLI argument parser breaks on paths containing spaces (e.g.
+`FL Studio Projects`). Each project is reached through a temporary space-free
+symlink in `/tmp`. Sample references still resolve because the symlink points at
+the real project directory.
