@@ -35,6 +35,18 @@ Open to get past Gatekeeper). Requires `python3` (macOS offers to install its
 developer tools automatically if missing) and, for mp3, `lame`
 (`brew install lame`).
 
+## FL Studio versions
+
+The tool auto-detects every `FL Studio*.app` in `/Applications` and renders
+with the **newest** one by default (year names like 2024/2025 and old numbers
+like 20/21 both sort correctly). Pick a specific version with
+`--fl-app "FL Studio 21"` (CLI) or the *FL version* dropdown (GUI app).
+
+Note FL's own rule: an older FL can't open a project saved by a newer FL —
+it stalls on a "made with a newer version" warning, which the tool detects and
+skips. So only pick an older version for projects that were actually saved
+with it; the newest-installed default is right for almost everyone.
+
 ## Usage
 
 ```bash

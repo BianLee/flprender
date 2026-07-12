@@ -16,6 +16,9 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 HERE = Path(__file__).parent
+sys.path.insert(0, str(HERE))
+from flprender import installed_fl_apps  # noqa: E402
+
 CLI = HERE / "flprender.py"
 DEFAULT_SRC = Path.home() / "Desktop" / "FL Studio Projects"
 DEFAULT_DEST = Path.home() / "Desktop" / "rendered_beats"
@@ -64,6 +67,11 @@ class App:
         self.fmt = tk.StringVar(value="mp3")
         ttk.Combobox(opts, textvariable=self.fmt, state="readonly", width=6,
                      values=["mp3", "wav", "flac", "ogg"]).pack(side="left", padx=(4, 16))
+        fl_versions = [Path(a).stem for a in installed_fl_apps()]
+        ttk.Label(opts, text="FL version:").pack(side="left")
+        self.fl_app = tk.StringVar(value=fl_versions[0] if fl_versions else "")
+        ttk.Combobox(opts, textvariable=self.fl_app, state="readonly", width=15,
+                     values=fl_versions).pack(side="left", padx=(4, 16))
         self.force = tk.BooleanVar()
         ttk.Checkbutton(opts, text="Re-render everything", variable=self.force).pack(side="left", padx=(0, 12))
         self.retry = tk.BooleanVar()
@@ -121,6 +129,8 @@ class App:
             return
         cmd = [sys.executable, "-u", str(CLI), src, "--dest", dest,
                "--format", self.fmt.get(), "--mode", self.mode.get()]
+        if self.fl_app.get():
+            cmd += ["--fl-app", self.fl_app.get()]
         if self.force.get():
             cmd.append("--force")
         if self.retry.get():

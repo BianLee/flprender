@@ -34,9 +34,29 @@ import time
 import urllib.parse
 from pathlib import Path
 
-FL_APP = "/Applications/FL Studio 2024.app"
 FL_PROC = "OsxFL"
 BACKUP_MARKERS = ("autosaved at", "overwritten at")
+
+
+def installed_fl_apps():
+    """All installed FL Studio versions, newest first.
+
+    Handles both old numbering ('FL Studio 20/21') and year naming
+    ('FL Studio 2024', 'FL Studio 2025', ...): the numeric suffix sorts both
+    schemes correctly since years dwarf the old version numbers.
+    """
+    apps = []
+    for app in Path("/Applications").glob("FL Studio*.app"):
+        suffix = app.stem.replace("FL Studio", "").strip()
+        try:
+            apps.append((int(suffix), app))
+        except ValueError:
+            apps.append((0, app))  # unversioned name — sort last
+    return [str(app) for _, app in sorted(apps, reverse=True)]
+
+
+_APPS = installed_fl_apps()
+FL_APP = _APPS[0] if _APPS else "/Applications/FL Studio 2024.app"
 
 # path macros FL uses inside .flp sample references
 FLP_PATH_MACROS = {
@@ -131,7 +151,7 @@ def output_paths(flp, formats):
 
 
 def fl_running():
-    r = subprocess.run(["pgrep", "-f", f"MacOS/{FL_PROC}"], capture_output=True)
+    r = subprocess.run(["pgrep", "-x", FL_PROC], capture_output=True)
     return r.returncode == 0
 
 
@@ -142,7 +162,7 @@ def fl_cpu():
     (e.g. the 'missing samples/plugin' load prompt) idles near 0-5%. This is
     how we tell a stalled project from a slow one.
     """
-    r = subprocess.run(["pgrep", "-f", f"MacOS/{FL_PROC}"], capture_output=True, text=True)
+    r = subprocess.run(["pgrep", "-x", FL_PROC], capture_output=True, text=True)
     total = 0.0
     for pid in r.stdout.split():
         p = subprocess.run(["ps", "-o", "pcpu=", "-p", pid], capture_output=True, text=True)
@@ -154,7 +174,7 @@ def fl_cpu():
 
 
 def kill_fl():
-    subprocess.run(["pkill", "-f", f"MacOS/{FL_PROC}"], capture_output=True)
+    subprocess.run(["pkill", "-x", FL_PROC], capture_output=True)
 
 
 HANG_GRACE = 60    # seconds of finished-output stability before we declare FL hung
@@ -761,6 +781,9 @@ def main():
     ap.add_argument("--keep-stems", action="store_true",
                     help="for 'Split mixer tracks' projects, keep the per-insert "
                          "stems in a <name>_stems/ folder instead of deleting them")
+    ap.add_argument("--fl-app", metavar="APP",
+                    help="FL Studio version to render with — a name like "
+                         "'FL Studio 21' or a full .app path (default: newest installed)")
     ap.add_argument("--visible", action="store_true", help="let the FL window show (debugging)")
     ap.add_argument("--mode", choices=["ask", "headless", "gui"], default="ask",
                     help="headless = fast/lower quality automated render; "
@@ -772,8 +795,19 @@ def main():
     if bad or not formats:
         sys.exit(f"error: invalid format(s): {', '.join(bad) or '(none)'}")
 
+    global FL_APP
+    if args.fl_app:
+        cand = args.fl_app if args.fl_app.endswith(".app") else args.fl_app + ".app"
+        if not cand.startswith("/"):
+            cand = "/Applications/" + cand
+        if not Path(cand).exists():
+            installed = ", ".join(Path(a).stem for a in installed_fl_apps()) or "none"
+            sys.exit(f"error: {cand} not found (installed: {installed})")
+        FL_APP = cand
+
     if not Path(FL_APP).exists():
-        sys.exit(f"error: {FL_APP} not found")
+        sys.exit(f"error: no FL Studio installation found in /Applications")
+    print(f"rendering with {Path(FL_APP).stem}")
 
     if args.serve:
         dest = Path(args.dest or choose_dest())
