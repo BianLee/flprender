@@ -52,8 +52,10 @@ You can point it at a folder (scanned recursively) or a single `.flp` file.
 
 ## Behavior
 
-- Default output is **mp3**, landing next to each project: `song.flp` →
-  `song.mp3`. Use `--format wav` (or `flac`, `ogg`) to change it.
+- Default output is **mp3**. Everything is collected into the destination
+  folder you choose, named after the project (`feb2.mp3`); when two projects
+  share a name, the project's folder is prefixed (`jul4__beat.mp3`).
+  Use `--format wav` (or `flac`, `ogg`) to change format.
 - A project whose audio is already newer than its `.flp` is skipped, so
   re-running resumes where it left off. `--force` re-renders everything.
 - **Split mixer tracks:** if a project has that export option saved, FL writes a
