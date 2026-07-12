@@ -1,7 +1,29 @@
 # flprender
 
-Batch-render every FL Studio project (`.flp`) under a folder to audio, using
-FL Studio 2024. When you run it, it asks how you want to render:
+![flprender demo](flpRender_demo.png)
+
+Batch-render every FL Studio project (`.flp`) under a folder to audio.
+
+## Getting started (this is the normal way to use it)
+
+Double-click a launcher in this folder — no terminal needed:
+
+- **`Render Beats.command`** — opens the **FLP Render app**: pick your projects
+  folder and output folder with normal macOS folder dialogs, choose format /
+  FL version / render mode, hit **Start Rendering**, and watch progress in the
+  window. The web player starts automatically (button in the app opens it).
+- **`Open Player.command`** — just opens the web player for
+  `~/Desktop/rendered_beats` in your browser, to listen to what's already
+  rendered. No rendering.
+
+First double-click on a fresh Mac may show a security prompt (right-click →
+Open to get past Gatekeeper). Requires `python3` (macOS offers to install its
+developer tools automatically if missing) and, for mp3, `lame`
+(`brew install lame`).
+
+## Render modes
+
+When rendering, you choose one of two modes:
 
 - **Headless** — FL runs hidden and renders every project automatically, one at
   a time, no clicking. Fast and unattended. Uses FL's command-line render, which
@@ -21,20 +43,6 @@ FL Studio 2024. When you run it, it asks how you want to render:
 > A/B: unchecking "HQ for all plugins" in a manual export reproduces the exact
 > crackle the headless render has.)
 
-## No-terminal quick start (double-click)
-
-Two launchers in this folder work straight from Finder — no typing:
-
-- **`Render Beats.command`** — opens Terminal and starts the renderer; just
-  answer its questions (which folder, where output goes, headless or GUI).
-- **`Open Player.command`** — starts the web player for
-  `~/Desktop/rendered_beats` and opens it in your browser. No rendering.
-
-First double-click on a fresh Mac may show a security prompt (right-click →
-Open to get past Gatekeeper). Requires `python3` (macOS offers to install its
-developer tools automatically if missing) and, for mp3, `lame`
-(`brew install lame`).
-
 ## FL Studio versions
 
 The tool auto-detects every `FL Studio*.app` in `/Applications` and renders
@@ -47,7 +55,9 @@ it stalls on a "made with a newer version" warning, which the tool detects and
 skips. So only pick an older version for projects that were actually saved
 with it; the newest-installed default is right for almost everyone.
 
-## Usage
+## Command line (advanced)
+
+Everything the app does is also available from the terminal:
 
 ```bash
 # Ask for the mode, then render everything to mp3 (skips already-rendered)
