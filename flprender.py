@@ -323,6 +323,20 @@ def render(flp, formats, timeout, hidden=True, keep_stems=False):
     return "ok", time.time() - start, "; ".join(notes) or "ok"
 
 
+SKIP_FILE = "skipped.txt"  # absolute .flp paths to skip, one per line, in dest
+
+
+def read_skiplist(dest):
+    f = dest / SKIP_FILE
+    if not f.exists():
+        return set()
+    return {line.strip() for line in f.read_text().splitlines() if line.strip()}
+
+
+def write_skiplist(dest, paths):
+    (dest / SKIP_FILE).write_text("\n".join(sorted(paths)) + "\n" if paths else "")
+
+
 def dest_basenames(projects):
     """Map each project to a unique output basename (no extension).
 
@@ -733,6 +747,9 @@ def main():
                     help="scan projects for missing samples and report; don't render")
     ap.add_argument("--render-anyway", action="store_true",
                     help="render projects with missing samples too (those sounds will be absent)")
+    ap.add_argument("--retry-skipped", action="store_true",
+                    help="re-attempt projects listed in skipped.txt (entries that "
+                         "then render fine are removed from the list)")
     ap.add_argument("--force", action="store_true", help="re-render even if output is up to date")
     ap.add_argument("--include-backups", action="store_true", help="include Backup/autosave/overwritten .flp files")
     ap.add_argument("--dest", metavar="DIR",
@@ -827,16 +844,34 @@ def main():
             print("all sample references resolve — no problems found")
         return
 
+    skiplist = read_skiplist(dest)
+
     if sample_issues and not args.render_anyway:
         print(f"skipping {len(sample_issues)} projects with missing samples "
               "(render them anyway with --render-anyway):")
         for flp in sample_issues:
             print(f"  {flp.name}")
+            skiplist.add(str(flp))
         print()
+        write_skiplist(dest, skiplist)
         todo = [f for f in todo if f not in sample_issues]
-        if not todo:
-            print("nothing left to render")
-            return
+
+    # skipped.txt in dest remembers projects that previously had to be skipped
+    # (missing samples, load stalls) so they aren't re-attempted every run
+    if args.retry_skipped:
+        prior = [f for f in todo if str(f) in skiplist]
+        if prior:
+            print(f"retrying {len(prior)} projects from skipped.txt\n")
+    else:
+        prior = [f for f in todo if str(f) in skiplist]
+        if prior:
+            print(f"skipping {len(prior)} projects listed in {dest / SKIP_FILE}")
+            print("(retry them with --retry-skipped, or edit that file)\n")
+            todo = [f for f in todo if str(f) not in skiplist]
+
+    if not todo:
+        print("nothing left to render")
+        return
 
     mode = args.mode if args.mode != "ask" else choose_mode()
 
@@ -878,9 +913,14 @@ def main():
             for src, out in zip(output_paths(flp, formats), dest_paths(flp)):
                 if src.exists():
                     shutil.move(str(src), str(out))
+            if str(flp) in skiplist:  # rendered fine after all — unlist it
+                skiplist.discard(str(flp))
+                write_skiplist(dest, skiplist)
         elif status == "blocked":
             print(f"SKIPPED — {msg}")
             blocked.append((flp, msg))
+            skiplist.add(str(flp))
+            write_skiplist(dest, skiplist)
         elif status == "skipped":
             print("skipped")
             user_skipped.append(flp)

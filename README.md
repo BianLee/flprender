@@ -21,6 +21,20 @@ FL Studio 2024. When you run it, it asks how you want to render:
 > A/B: unchecking "HQ for all plugins" in a manual export reproduces the exact
 > crackle the headless render has.)
 
+## No-terminal quick start (double-click)
+
+Two launchers in this folder work straight from Finder — no typing:
+
+- **`Render Beats.command`** — opens Terminal and starts the renderer; just
+  answer its questions (which folder, where output goes, headless or GUI).
+- **`Open Player.command`** — starts the web player for
+  `~/Desktop/rendered_beats` and opens it in your browser. No rendering.
+
+First double-click on a fresh Mac may show a security prompt (right-click →
+Open to get past Gatekeeper). Requires `python3` (macOS offers to install its
+developer tools automatically if missing) and, for mp3, `lame`
+(`brew install lame`).
+
 ## Usage
 
 ```bash
@@ -107,6 +121,13 @@ this command when you want to browse or listen later.
   libraries — is stored in opaque plugin state and can't be checked, so a
   project can pass the scan and still be missing sounds (or stall) at render
   time. The runtime stall detector is the safety net for those.
+- **`skipped.txt` — persistent skip memory:** every project skipped for missing
+  samples or a load stall is recorded (absolute `.flp` path, one per line) in
+  `skipped.txt` in the destination folder, and checked before every render — so
+  broken projects don't get re-attempted (and re-stalled on) run after run.
+  To retry them after fixing samples/plugins: `--retry-skipped` (anything that
+  then renders fine is removed from the list automatically), or just edit or
+  delete the file.
 - **Missing plugins / load stalls:** missing *plugins* can't be pre-scanned the
   same way. If FL stalls at load (idle CPU, no output for ~40s), the tool kills
   it and lists the project under "stalled at load, likely missing plugin".
