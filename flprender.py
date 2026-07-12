@@ -183,10 +183,17 @@ def main():
     def dest_paths(flp):
         return [dest / f"{names[flp]}.{f}" for f in formats]
 
+    rendered_index = {}
+    for p in dest.rglob("*"):
+        if p.is_file() and p.suffix.lower() in (".mp3", ".wav", ".flac", ".ogg"):
+            m = p.stat().st_mtime
+            if m > rendered_index.get(p.name, 0):
+                rendered_index[p.name] = m
+
     todo, skipped = [], 0
     for flp in projects:
-        outs = dest_paths(flp)
-        if not args.force and all(o.exists() and o.stat().st_mtime >= flp.stat().st_mtime for o in outs):
+        outs = [f"{names[flp]}.{f}" for f in formats]
+        if not args.force and all(rendered_index.get(o, 0) >= flp.stat().st_mtime for o in outs):
             skipped += 1
         else:
             todo.append(flp)

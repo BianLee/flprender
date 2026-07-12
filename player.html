@@ -9,10 +9,15 @@
   header { display:flex; align-items:baseline; justify-content:space-between; gap:1rem; }
   #cols { border:1px solid #ccc; border-radius:4px; background:#fff; color:#555;
           font-size:.8rem; padding:.2rem .3rem; cursor:pointer; }
-  #list { display:grid; grid-template-columns:repeat(var(--cols,1), 1fr);
-          column-gap:1.5rem; }
+  #crumb { margin:.6rem 0 0; font-size:.9rem; }
+  #crumb button { border:1px solid #ccc; border-radius:4px; background:#fff;
+                  cursor:pointer; font-size:.85rem; padding:.15rem .6rem; margin-right:.6rem; }
+  #dirs, #list { display:grid; grid-template-columns:repeat(var(--cols,1), 1fr);
+                 column-gap:1.5rem; }
   .row { padding:.6rem 0; border-bottom:1px solid #e2e2e2; min-width:0; }
   .row .name { margin-bottom:.3rem; word-break:break-all; }
+  .dirrow { cursor:pointer; }
+  .dirrow .name { margin:0; font-weight:500; }
   .new { color:#1a8f1a; font-size:.75rem; margin-left:.5rem; }
   .star, .dis { border:none; background:none; cursor:pointer; font-size:1.05rem;
           padding:0 .35rem 0 0; color:#bbb; vertical-align:-1px; }
@@ -29,9 +34,11 @@
     <option value="3">3 columns</option>
   </select>
 </header>
+<div id="crumb" hidden><button id="up">&#8593; Up</button><span class="muted" id="where"></span></div>
+<div id="dirs"></div>
 <div id="list"></div>
 <script>
-let known = new Set(), first = true;
+let known = new Set(), first = true, pinned = 0, cur = '';
 
 function setCols(n) {
   document.body.dataset.cols = n;
@@ -41,6 +48,33 @@ function setCols(n) {
 }
 document.getElementById('cols').onchange = e => setCols(e.target.value);
 setCols(localStorage.getItem('cols') || 1);
+
+document.getElementById('up').onclick = () =>
+  nav(cur.split('/').slice(0, -1).join('/'));
+
+function nav(dir) {
+  cur = dir;
+  known = new Set();
+  first = true;
+  pinned = 0;
+  document.getElementById('dirs').innerHTML = '';
+  document.getElementById('list').innerHTML = '';
+  document.getElementById('crumb').hidden = !cur;
+  document.getElementById('where').textContent = cur;
+  refreshNow();
+}
+
+function relPath(name) {
+  return cur ? cur + '/' + name : name;
+}
+
+function makeDirRow(name) {
+  const div = document.createElement('div');
+  div.className = 'row dirrow';
+  div.innerHTML = `<div class="name">\u{1F4C1} ${name}</div>`;
+  div.onclick = () => nav(relPath(name));
+  return div;
+}
 
 function makeRow(f) {
   const div = document.createElement('div');
@@ -60,7 +94,8 @@ function makeRow(f) {
   apply(f);
   const toggle = (endpoint) => async () => {
     try {
-      apply(await (await fetch(endpoint + '?name=' + encodeURIComponent(f.name),
+      apply(await (await fetch(endpoint + '?name=' + encodeURIComponent(f.name) +
+                               '&dir=' + encodeURIComponent(cur),
                                {method: 'POST'})).json());
     } catch (e) {}
   };
@@ -73,20 +108,22 @@ function makeRow(f) {
   name.insertAdjacentHTML('beforeend', ` <span class="muted">rendered ${f.time}</span>`);
   const audio = document.createElement('audio');
   audio.controls = true; audio.preload = 'none';
-  audio.src = '/f/' + encodeURIComponent(f.name);
+  audio.src = '/f/' + encodeURIComponent(relPath(f.name));
   div.append(name, audio);
   return div;
 }
 
-let pinned = 0;
-
-async function refresh() {
+async function refreshNow() {
+  const viewing = cur;
   try {
-    const files = await (await fetch('/list')).json();
+    const data = await (await fetch('/list?dir=' + encodeURIComponent(cur))).json();
+    if (viewing !== cur) return;
     const list = document.getElementById('list');
     if (first) {
+      const dirBox = document.getElementById('dirs');
+      for (const d of data.dirs) dirBox.append(makeDirRow(d));
       const favs = [], dis = [], rest = [];
-      for (const f of files) {
+      for (const f of data.files) {
         known.add(f.name);
         (f.fav ? favs : f.dislike ? dis : rest).push(f);
       }
@@ -95,14 +132,18 @@ async function refresh() {
       pinned = favs.length + dis.length;
       first = false;
     } else {
-      for (const f of files) {
+      for (const f of data.files) {
         if (known.has(f.name)) continue;
         known.add(f.name);
         list.insertBefore(makeRow(f), list.children[pinned] || null);
       }
     }
   } catch (e) {}
-  setTimeout(refresh, 3000);
 }
-refresh();
+
+async function poll() {
+  await refreshNow();
+  setTimeout(poll, 3000);
+}
+poll();
 </script>

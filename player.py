@@ -1,4 +1,5 @@
-"""Localhost web player: serves the destination folder with favorites/dislikes."""
+"""Localhost web player: serves the destination folder with per-folder
+favorites/dislikes and subfolder navigation."""
 
 import http.server
 import json
@@ -8,26 +9,33 @@ import urllib.parse
 from pathlib import Path
 
 PAGE = Path(__file__).parent / "player.html"
+AUDIO_EXTS = (".mp3", ".wav", ".flac", ".ogg")
+FAV_FILE = "favorites.txt"
+DIS_FILE = "dislikes.txt"
 
 
 class PlayerHandler(http.server.SimpleHTTPRequestHandler):
     dest = None
-    AUDIO_EXTS = (".mp3", ".wav", ".flac", ".ogg")
-    FAV_FILE = "favorites.txt"
-    DIS_FILE = "dislikes.txt"
     marks_lock = threading.Lock()
 
     def log_message(self, *a):
         pass
 
-    def read_marks(self, fname):
-        f = Path(self.dest) / fname
+    def resolve_dir(self, dir_param):
+        rel = Path(urllib.parse.unquote(dir_param or ""))
+        if rel.is_absolute() or ".." in rel.parts:
+            return None
+        p = Path(self.dest) / rel
+        return p if p.is_dir() else None
+
+    def read_marks(self, folder, fname):
+        f = folder / fname
         if not f.exists():
             return set()
         return {line.strip() for line in f.read_text().splitlines() if line.strip()}
 
-    def write_marks(self, fname, marks):
-        (Path(self.dest) / fname).write_text(
+    def write_marks(self, folder, fname, marks):
+        (folder / fname).write_text(
             "\n".join(sorted(marks)) + "\n" if marks else "")
 
     def do_POST(self):
@@ -35,13 +43,15 @@ class PlayerHandler(http.server.SimpleHTTPRequestHandler):
         if parsed.path not in ("/fav", "/dislike"):
             self.send_error(404)
             return
-        name = urllib.parse.parse_qs(parsed.query).get("name", [""])[0]
-        if not name or "/" in name:
+        q = urllib.parse.parse_qs(parsed.query)
+        name = q.get("name", [""])[0]
+        folder = self.resolve_dir(q.get("dir", [""])[0])
+        if not name or "/" in name or folder is None:
             self.send_error(400)
             return
         with self.marks_lock:
-            favs = self.read_marks(self.FAV_FILE)
-            dis = self.read_marks(self.DIS_FILE)
+            favs = self.read_marks(folder, FAV_FILE)
+            dis = self.read_marks(folder, DIS_FILE)
             if parsed.path == "/fav":
                 if name in favs:
                     favs.discard(name)
@@ -54,12 +64,13 @@ class PlayerHandler(http.server.SimpleHTTPRequestHandler):
                 else:
                     dis.add(name)
                     favs.discard(name)
-            self.write_marks(self.FAV_FILE, favs)
-            self.write_marks(self.DIS_FILE, dis)
+            self.write_marks(folder, FAV_FILE, favs)
+            self.write_marks(folder, DIS_FILE, dis)
         self.send_json({"fav": name in favs, "dislike": name in dis})
 
     def do_GET(self):
-        path = urllib.parse.urlparse(self.path).path
+        parsed = urllib.parse.urlparse(self.path)
+        path = parsed.path
         if path == "/":
             body = PAGE.read_bytes()
             self.send_response(200)
@@ -68,11 +79,20 @@ class PlayerHandler(http.server.SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
         elif path == "/list":
-            favs = self.read_marks(self.FAV_FILE)
-            dis = self.read_marks(self.DIS_FILE)
-            files = []
-            for p in sorted(Path(self.dest).iterdir()):
-                if p.suffix.lower() in self.AUDIO_EXTS and p.is_file():
+            q = urllib.parse.parse_qs(parsed.query)
+            folder = self.resolve_dir(q.get("dir", [""])[0])
+            if folder is None:
+                self.send_error(400)
+                return
+            favs = self.read_marks(folder, FAV_FILE)
+            dis = self.read_marks(folder, DIS_FILE)
+            dirs, files = [], []
+            for p in sorted(folder.iterdir()):
+                if p.name.startswith("."):
+                    continue
+                if p.is_dir():
+                    dirs.append(p.name)
+                elif p.suffix.lower() in AUDIO_EXTS and p.is_file():
                     st = p.stat()
                     files.append({"name": p.name, "mtime": st.st_mtime,
                                   "fav": p.name in favs,
@@ -80,12 +100,14 @@ class PlayerHandler(http.server.SimpleHTTPRequestHandler):
                                   "time": time.strftime("%b %-d, %Y, %-I:%M %p",
                                                         time.localtime(st.st_mtime))})
             files.sort(key=lambda f: f["mtime"])
-            self.send_json(files)
+            self.send_json({"dirs": dirs, "files": files})
         elif path.startswith("/f/"):
-            name = urllib.parse.unquote(path[3:])
-            f = Path(self.dest) / name
-            if ("/" in name or not f.is_file()
-                    or f.suffix.lower() not in self.AUDIO_EXTS):
+            rel = Path(urllib.parse.unquote(path[3:]))
+            if rel.is_absolute() or ".." in rel.parts:
+                self.send_error(404)
+                return
+            f = Path(self.dest) / rel
+            if not f.is_file() or f.suffix.lower() not in AUDIO_EXTS:
                 self.send_error(404)
                 return
             self.serve_file(f)
