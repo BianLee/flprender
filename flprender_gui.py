@@ -19,7 +19,7 @@ from flstudio import installed_apps  # noqa: E402
 
 CLI = HERE / "flprender.py"
 DEFAULT_SRC = Path.home() / "Desktop" / "FL Studio Projects"
-DEFAULT_DEST = Path.home() / "Desktop" / "rendered_beats"
+DEFAULT_DEST = Path.home() / "Desktop" / "rendered_tracks"
 
 
 class App:

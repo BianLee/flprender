@@ -13,7 +13,7 @@ Double-click a launcher in this folder — no terminal needed:
   FL version / render mode, hit **Start Rendering**, and watch progress in the
   window. The web player starts automatically (button in the app opens it).
 - **`Open Player.command`** — just opens the web player for
-  `~/Desktop/rendered_beats` in your browser, to listen to what's already
+  `~/Desktop/rendered_tracks` in your browser, to listen to what's already
   rendered. No rendering.
 
 First double-click on a fresh Mac may show a security prompt (right-click →
@@ -81,7 +81,7 @@ python3 flprender.py "~/Desktop/FL Studio Projects/2026/feb2/feb2.flp"
 python3 flprender.py --limit 5 ~/Desktop/"FL Studio Projects"
 
 # Skip the destination question too
-python3 flprender.py --dest ~/Desktop/rendered_beats ~/Desktop/"FL Studio Projects"
+python3 flprender.py --dest ~/Desktop/rendered_tracks ~/Desktop/"FL Studio Projects"
 ```
 
 You can point it at a folder (scanned recursively) or a single `.flp` file.
@@ -92,7 +92,7 @@ To just open the player page for your rendered files — no scanning, no FL
 Studio, no rendering:
 
 ```bash
-python3 ~/Desktop/flprender/flprender.py --serve --dest ~/Desktop/rendered_beats
+python3 ~/Desktop/flprender/flprender.py --serve --dest ~/Desktop/rendered_tracks
 ```
 
 It prints the URL (usually `http://localhost:8765/`; add `--port N` to pick a

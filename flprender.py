@@ -20,7 +20,7 @@ from player import start_player
 from rendering import gui_export, render
 
 DEFAULT_ROOT = str(Path.home() / "Desktop" / "FL Studio Projects")
-DEFAULT_DEST = str(Path.home() / "Desktop" / "rendered_beats")
+DEFAULT_DEST = str(Path.home() / "Desktop" / "rendered_tracks")
 
 MODE_MENU = """\
 How should these projects be rendered?
