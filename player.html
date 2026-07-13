@@ -1,47 +1,198 @@
 <!doctype html>
+<html lang="en">
+<head>
 <meta charset="utf-8">
-<title>flprender player</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>flprender</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-  body { font-family: -apple-system, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; background:#fff; color:#111; }
-  body[data-cols="2"] { max-width: 1150px; }
-  body[data-cols="3"] { max-width: 1600px; }
-  h1 { font-size: 1.2rem; } .muted { color:#777; font-size:.85rem; }
-  header { display:flex; align-items:baseline; justify-content:space-between; gap:1rem; }
-  #cols { border:1px solid #ccc; border-radius:4px; background:#fff; color:#555;
-          font-size:.8rem; padding:.2rem .3rem; cursor:pointer; }
-  #crumb { margin:.6rem 0 0; font-size:.9rem; }
-  #crumb button { border:1px solid #ccc; border-radius:4px; background:#fff;
-                  cursor:pointer; font-size:.85rem; padding:.15rem .6rem; margin-right:.6rem; }
-  #dirs, #list { display:grid; grid-template-columns:repeat(var(--cols,1), 1fr);
-                 column-gap:1.5rem; }
-  .row { padding:.6rem 0; border-bottom:1px solid #e2e2e2; min-width:0; }
-  .row .name { margin-bottom:.3rem; word-break:break-all; }
-  .dirrow { cursor:pointer; }
-  .dirrow .name { margin:0; font-weight:500; }
-  .new { color:#1a8f1a; font-size:.75rem; margin-left:.5rem; }
-  .star, .dis { border:none; background:none; cursor:pointer; font-size:1.05rem;
-          padding:0 .35rem 0 0; color:#bbb; vertical-align:-1px; }
-  .star.on { color:#e6a800; }
-  .dis { font-size:.95rem; filter:grayscale(1); opacity:.45; }
-  .dis.on { filter:none; opacity:1; }
-  .edit, .del { border:none; background:none; cursor:pointer; font-size:.85rem;
-          float:right; padding:0 0 0 .5rem; filter:grayscale(1); opacity:.4; }
-  .edit:hover, .del:hover { filter:none; opacity:1; }
-  audio { width:100%; height:32px; }
+  :root {
+    --bg: #ffffff;
+    --border: #ebebeb;
+    --text: #111111;
+    --text-2: #666666;
+    --text-3: #a0a0a0;
+    --hover: #f6f6f6;
+    --star: #d97706;
+    --danger: #b91c1c;
+    --green: #15803d;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); }
+  body {
+    color: var(--text);
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-size: 13px;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 720px; margin: 0 auto; padding: 0 24px 80px; }
+  body[data-cols="2"] .wrap { max-width: 1200px; }
+
+  .topbar {
+    position: sticky; top: 0; z-index: 10;
+    background: rgba(255, 255, 255, .92);
+    backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--border);
+  }
+  .topbar-inner {
+    max-width: 720px; margin: 0 auto; padding: 13px 24px;
+    display: flex; align-items: center;
+  }
+  body[data-cols="2"] .topbar-inner { max-width: 1200px; }
+  .brand { font-weight: 600; font-size: 13.5px; letter-spacing: -.01em; }
+  .count { color: var(--text-3); margin-left: 10px; font-size: 12px; }
+  .spacer { flex: 1; }
+  select#cols {
+    appearance: none; -webkit-appearance: none;
+    border: none; background: none;
+    color: var(--text-2); font: 500 12px "Inter", sans-serif;
+    padding: 4px 18px 4px 6px; cursor: pointer;
+    background: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="%23a0a0a0" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>') no-repeat right 4px center;
+  }
+  select#cols:hover { color: var(--text); }
+
+  #crumb {
+    display: flex; align-items: center; gap: 8px;
+    padding: 14px 0 0; font-size: 12.5px;
+  }
+  #crumb[hidden] { display: none; }
+  #up {
+    display: inline-flex; align-items: center; gap: 4px;
+    border: none; background: none; padding: 2px 4px 2px 0;
+    color: var(--text-2); font: 500 12.5px "Inter", sans-serif;
+    cursor: pointer;
+  }
+  #up:hover { color: var(--text); }
+  #up svg { width: 12px; height: 12px; }
+  #where { color: var(--text-3); }
+  #where b { color: var(--text-2); font-weight: 500; }
+
+  #dirs, #list {
+    display: grid;
+    grid-template-columns: repeat(var(--cols, 1), 1fr);
+    column-gap: 48px;
+  }
+  #dirs { margin-top: 6px; }
+
+  .row {
+    display: flex; flex-direction: column; gap: 7px;
+    padding: 13px 0 14px;
+    border-bottom: 1px solid var(--border);
+    min-width: 0;
+  }
+  .row-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
+
+  .dirrow {
+    display: flex; align-items: center; gap: 9px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    cursor: pointer; user-select: none;
+    font-weight: 500; color: var(--text-2);
+    min-width: 0;
+  }
+  .dirrow:hover { color: var(--text); }
+  .dirrow svg { width: 14px; height: 14px; color: var(--text-3); flex: none; }
+  .dirrow .chev { margin-left: auto; }
+
+  .play {
+    width: 26px; height: 26px; border-radius: 50%; flex: none;
+    border: 1px solid #d9d9d9; background: none; cursor: pointer;
+    display: grid; place-items: center; color: var(--text);
+    padding: 0;
+    transition: background .1s ease, border-color .1s ease, color .1s ease;
+  }
+  .play svg { width: 9px; height: 9px; margin-left: 1px; }
+  .play svg.pause-ic { margin-left: 0; }
+  .play:hover, .play.on { background: var(--text); border-color: var(--text); color: #fff; }
+
+  .title {
+    font-weight: 500; font-size: 13px; letter-spacing: -.005em;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    min-width: 0;
+  }
+  .badge-new { color: var(--green); font-size: 10.5px; font-weight: 600; flex: none; }
+  .date { color: var(--text-3); font-size: 11px; flex: none; margin-left: auto; font-variant-numeric: tabular-nums; }
+
+  .actions { display: flex; align-items: center; gap: 2px; flex: none; }
+  .icon-btn {
+    border: none; background: none; cursor: pointer;
+    width: 24px; height: 24px; border-radius: 5px; flex: none;
+    display: grid; place-items: center; color: var(--text-3);
+    padding: 0;
+  }
+  .icon-btn:hover { background: var(--hover); color: var(--text-2); }
+  .icon-btn svg { width: 13px; height: 13px; }
+  .icon-btn.edit, .icon-btn.del { opacity: 0; transition: opacity .1s ease; }
+  .row:hover .icon-btn.edit, .row:hover .icon-btn.del { opacity: 1; }
+  .icon-btn.star.on { color: var(--star); opacity: 1; }
+  .icon-btn.star.on svg { fill: currentColor; }
+  .icon-btn.dis.on { color: var(--danger); opacity: 1; }
+  .icon-btn.dis.on svg { fill: currentColor; }
+  .icon-btn.del:hover { color: var(--danger); }
+
+  .row-bottom { display: flex; align-items: center; gap: 10px; padding-left: 36px; }
+  .time {
+    font-size: 10.5px; color: var(--text-3);
+    font-variant-numeric: tabular-nums; flex: none; min-width: 30px;
+  }
+  .time.dur { text-align: right; }
+  .seek {
+    -webkit-appearance: none; appearance: none;
+    flex: 1; height: 2px; border-radius: 2px;
+    background: linear-gradient(to right, var(--text) var(--p, 0%), var(--border) var(--p, 0%));
+    cursor: pointer; min-width: 0;
+  }
+  .seek::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 9px; height: 9px; border-radius: 50%;
+    background: var(--text);
+    opacity: 0; transition: opacity .1s ease;
+  }
+  .row:hover .seek::-webkit-slider-thumb { opacity: 1; }
+
+  .empty { color: var(--text-3); padding: 40px 0; font-size: 12.5px; }
 </style>
-<header>
-  <h1>flprender <span class="muted">— ★ favorites on top, then newest first (auto-refreshes)</span></h1>
-  <select id="cols">
-    <option value="1">1 column</option>
-    <option value="2">2 columns</option>
-    <option value="3">3 columns</option>
-  </select>
-</header>
-<div id="crumb" hidden><button id="up">&#8593; Up</button><span class="muted" id="where"></span></div>
-<div id="dirs"></div>
-<div id="list"></div>
+</head>
+<body>
+<div class="topbar">
+  <div class="topbar-inner">
+    <span class="brand">flprender</span>
+    <span class="count" id="count"></span>
+    <div class="spacer"></div>
+    <select id="cols">
+      <option value="1">1 column</option>
+      <option value="2">2 columns</option>
+    </select>
+  </div>
+</div>
+
+<div class="wrap">
+  <div id="crumb" hidden>
+    <button id="up">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+      Back
+    </button>
+    <span id="where"></span>
+  </div>
+  <div id="dirs"></div>
+  <div id="list"></div>
+</div>
+
 <script>
+const ICONS = {
+  star: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>',
+  thumbsDown: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3zm7-13h2.67A2.31 2.31 0 0 1 22 4v7a2.31 2.31 0 0 1-2.33 2H17"/></svg>',
+  pencil: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>',
+  folder: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>',
+  chevron: '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>',
+  play: '<svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><polygon points="6 3 20 12 6 21 6 3"/></svg>',
+  pause: '<svg class="pause-ic" viewBox="0 0 24 24" fill="currentColor" stroke="none"><rect x="5" y="3" width="5" height="18" rx="1"/><rect x="14" y="3" width="5" height="18" rx="1"/></svg>',
+};
+
 let known = new Set(), first = true, pinned = 0, cur = '';
+let nowPlaying = null, trackCount = 0;
 
 function setCols(n) {
   document.body.dataset.cols = n;
@@ -50,7 +201,7 @@ function setCols(n) {
   document.getElementById('cols').value = n;
 }
 document.getElementById('cols').onchange = e => setCols(e.target.value);
-setCols(localStorage.getItem('cols') || 1);
+setCols(["1", "2"].includes(localStorage.getItem('cols')) ? localStorage.getItem('cols') : 1);
 
 document.getElementById('up').onclick = () =>
   nav(cur.split('/').slice(0, -1).join('/'));
@@ -60,21 +211,41 @@ function nav(dir) {
   known = new Set();
   first = true;
   pinned = 0;
+  trackCount = 0;
+  if (nowPlaying) { nowPlaying.pause(); nowPlaying = null; }
   document.getElementById('dirs').innerHTML = '';
   document.getElementById('list').innerHTML = '';
   document.getElementById('crumb').hidden = !cur;
-  document.getElementById('where').textContent = cur;
+  document.getElementById('where').innerHTML =
+    cur ? '/ <b>' + cur.split('/').join('</b> / <b>') + '</b>' : '';
   refreshNow();
 }
 
-function relPath(name) {
-  return cur ? cur + '/' + name : name;
+function setCount() {
+  document.getElementById('count').textContent =
+    trackCount ? trackCount + ' tracks' : '';
+}
+
+function relPath(name) { return cur ? cur + '/' + name : name; }
+
+function fmtTime(s) {
+  if (!isFinite(s)) return '–:––';
+  const m = Math.floor(s / 60), sec = Math.floor(s % 60);
+  return m + ':' + String(sec).padStart(2, '0');
+}
+
+function iconButton(cls, icon, title) {
+  const b = document.createElement('button');
+  b.className = 'icon-btn ' + cls;
+  b.innerHTML = icon;
+  b.title = title;
+  return b;
 }
 
 function makeDirRow(name) {
   const div = document.createElement('div');
-  div.className = 'row dirrow';
-  div.innerHTML = `<div class="name">\u{1F4C1} ${name}</div>`;
+  div.className = 'dirrow';
+  div.innerHTML = `${ICONS.folder}<span>${name}</span>${ICONS.chevron}`;
   div.onclick = () => nav(relPath(name));
   return div;
 }
@@ -82,15 +253,10 @@ function makeDirRow(name) {
 function makeRow(f) {
   const div = document.createElement('div');
   div.className = 'row';
-  const star = document.createElement('button');
-  star.className = 'star';
-  star.title = 'favorite (pins to top on next page load)';
-  const dis = document.createElement('button');
-  dis.className = 'dis';
-  dis.textContent = '\u{1F44E}';
-  dis.title = 'mark to delete (pins below favorites on next page load)';
+
+  const star = iconButton('star', ICONS.star, 'Favorite — pins to top on next page load');
+  const dis = iconButton('dis', ICONS.thumbsDown, 'Mark to delete — pins below favorites on next page load');
   const apply = (state) => {
-    star.textContent = state.fav ? '★' : '☆';
     star.classList.toggle('on', state.fav);
     dis.classList.toggle('on', state.dislike);
   };
@@ -98,36 +264,30 @@ function makeRow(f) {
   const toggle = (endpoint) => async () => {
     try {
       apply(await (await fetch(endpoint + '?name=' + encodeURIComponent(f.name) +
-                               '&dir=' + encodeURIComponent(cur),
-                               {method: 'POST'})).json());
+                               '&dir=' + encodeURIComponent(cur), {method: 'POST'})).json());
     } catch (e) {}
   };
   star.onclick = toggle('/fav');
   dis.onclick = toggle('/dislike');
-  const audio = document.createElement('audio');
-  audio.controls = true; audio.preload = 'none';
-  audio.src = '/f/' + encodeURIComponent(relPath(f.name));
+
   const label = document.createElement('span');
-  label.textContent = f.name;
-  const del = document.createElement('button');
-  del.className = 'del';
-  del.textContent = '\u{1F5D1}';
-  del.title = 'delete this track AND its .flp project (both go to the Trash)';
+  label.className = 'title';
+  label.textContent = f.name.replace(/\.[^.]+$/, '');
+  label.title = f.name;
+
+  const del = iconButton('del', ICONS.trash, 'Delete this track AND its .flp project (both go to the Trash)');
   del.onclick = async () => {
-    if (!confirm(`Delete "${f.name}" AND its FL Studio project file?\n` +
-                 'Both are moved to the Trash.')) return;
+    if (!confirm(`Delete "${f.name}" AND its FL Studio project file?\nBoth are moved to the Trash.`)) return;
     try {
       const r = await (await fetch('/delete?name=' + encodeURIComponent(f.name) +
-                                   '&dir=' + encodeURIComponent(cur),
-                                   {method: 'POST'})).json();
+                                   '&dir=' + encodeURIComponent(cur), {method: 'POST'})).json();
       if (!r.ok) { alert(r.error); return; }
+      if (nowPlaying === audio) nowPlaying = null;
       div.remove();
+      trackCount--; setCount();
     } catch (e) {}
   };
-  const edit = document.createElement('button');
-  edit.className = 'edit';
-  edit.textContent = '✏️';
-  edit.title = 'rename this track and its .flp project';
+  const edit = iconButton('edit', ICONS.pencil, 'Rename this track and its .flp project');
   edit.onclick = async () => {
     const stem = f.name.replace(/\.[^.]+$/, '');
     const to = prompt('New name (renames the mp3 and the .flp project):', stem);
@@ -135,23 +295,80 @@ function makeRow(f) {
     try {
       const r = await (await fetch('/rename?name=' + encodeURIComponent(f.name) +
                                    '&dir=' + encodeURIComponent(cur) +
-                                   '&to=' + encodeURIComponent(to),
-                                   {method: 'POST'})).json();
+                                   '&to=' + encodeURIComponent(to), {method: 'POST'})).json();
       if (!r.ok) { alert(r.error); return; }
       known.delete(f.name);
       known.add(r.name);
       f.name = r.name;
-      label.textContent = r.name;
+      label.textContent = r.name.replace(/\.[^.]+$/, '');
+      label.title = r.name;
       audio.src = '/f/' + encodeURIComponent(relPath(r.name));
     } catch (e) {}
   };
-  const name = document.createElement('div');
-  name.className = 'name';
-  name.append(star, dis, label);
-  if (!first) name.insertAdjacentHTML('beforeend', '<span class="new">NEW</span>');
-  name.insertAdjacentHTML('beforeend', ` <span class="muted">rendered ${f.time}</span>`);
-  name.append(del, edit);
-  div.append(name, audio);
+
+  const audio = new Audio();
+  audio.preload = 'none';
+  audio.src = '/f/' + encodeURIComponent(relPath(f.name));
+
+  const play = document.createElement('button');
+  play.className = 'play';
+  play.innerHTML = ICONS.play;
+  const t0 = document.createElement('span');
+  t0.className = 'time';
+  t0.textContent = '0:00';
+  const t1 = document.createElement('span');
+  t1.className = 'time dur';
+  t1.textContent = '–:––';
+  const seek = document.createElement('input');
+  seek.type = 'range';
+  seek.className = 'seek';
+  seek.min = 0; seek.max = 1000; seek.value = 0;
+
+  play.onclick = () => {
+    if (audio.paused) {
+      if (nowPlaying && nowPlaying !== audio) nowPlaying.pause();
+      nowPlaying = audio;
+      audio.play();
+    } else {
+      audio.pause();
+    }
+  };
+  audio.onplay = () => { play.innerHTML = ICONS.pause; play.classList.add('on'); };
+  audio.onpause = () => { play.innerHTML = ICONS.play; play.classList.remove('on'); };
+  audio.onloadedmetadata = () => { t1.textContent = fmtTime(audio.duration); };
+  audio.ontimeupdate = () => {
+    t0.textContent = fmtTime(audio.currentTime);
+    if (audio.duration) {
+      const p = audio.currentTime / audio.duration * 1000;
+      seek.value = p;
+      seek.style.setProperty('--p', (p / 10) + '%');
+    }
+  };
+  audio.onended = () => { play.innerHTML = ICONS.play; play.classList.remove('on'); };
+  seek.oninput = () => {
+    if (audio.duration) {
+      audio.currentTime = seek.value / 1000 * audio.duration;
+      seek.style.setProperty('--p', (seek.value / 10) + '%');
+    }
+  };
+
+  const top = document.createElement('div');
+  top.className = 'row-top';
+  top.append(play, star, dis, label);
+  if (!first) top.insertAdjacentHTML('beforeend', '<span class="badge-new">new</span>');
+  const actions = document.createElement('span');
+  actions.className = 'actions';
+  actions.append(edit, del);
+  const date = document.createElement('span');
+  date.className = 'date';
+  date.textContent = f.time;
+  top.append(actions, date);
+
+  const bottom = document.createElement('div');
+  bottom.className = 'row-bottom';
+  bottom.append(t0, seek, t1);
+
+  div.append(top, bottom);
   return div;
 }
 
@@ -173,11 +390,17 @@ async function refreshNow() {
         for (const f of group.reverse()) list.append(makeRow(f));
       pinned = favs.length + dis.length;
       first = false;
+      trackCount = data.files.length;
+      setCount();
+      if (!data.files.length && !data.dirs.length)
+        list.insertAdjacentHTML('beforeend',
+          '<div class="empty">Nothing rendered here yet.</div>');
     } else {
       for (const f of data.files) {
         if (known.has(f.name)) continue;
         known.add(f.name);
         list.insertBefore(makeRow(f), list.children[pinned] || null);
+        trackCount++; setCount();
       }
     }
   } catch (e) {}
@@ -189,3 +412,5 @@ async function poll() {
 }
 poll();
 </script>
+</body>
+</html>
