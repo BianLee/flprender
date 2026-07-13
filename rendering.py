@@ -12,6 +12,7 @@ from pathlib import Path
 import flstudio
 
 HANG_GRACE = 60
+DONE_STABLE = 10
 LOAD_GRACE = 20
 STALL_WINDOW = 20
 STALL_CPU = 40.0
@@ -84,10 +85,13 @@ def render_pass(flp, fmt, timeout, hidden):
                 if idle:
                     return "blocked", "blocked at load (missing plugin/sample)"
                 return "error", f"timed out after {timeout}s while still busy"
-            if out and now - out.stat().st_mtime > HANG_GRACE:
-                flstudio.kill()
-                proc.wait(timeout=15)
-                return "ok", "rendered (FL hung after finishing and was killed)"
+            if out:
+                stable = now - out.stat().st_mtime
+                if stable > HANG_GRACE or (stable > DONE_STABLE
+                                           and flstudio.cpu_percent() < STALL_CPU):
+                    flstudio.kill()
+                    proc.wait(timeout=15)
+                    return "ok", "rendered (FL hung after finishing and was killed)"
             time.sleep(2)
 
     if fresh_output(flp, fmt, start):
