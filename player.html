@@ -24,6 +24,9 @@
   .star.on { color:#e6a800; }
   .dis { font-size:.95rem; filter:grayscale(1); opacity:.45; }
   .dis.on { filter:none; opacity:1; }
+  .edit, .del { border:none; background:none; cursor:pointer; font-size:.85rem;
+          float:right; padding:0 0 0 .5rem; filter:grayscale(1); opacity:.4; }
+  .edit:hover, .del:hover { filter:none; opacity:1; }
   audio { width:100%; height:32px; }
 </style>
 <header>
@@ -101,14 +104,53 @@ function makeRow(f) {
   };
   star.onclick = toggle('/fav');
   dis.onclick = toggle('/dislike');
-  const name = document.createElement('div');
-  name.className = 'name';
-  name.append(star, dis, f.name);
-  if (!first) name.insertAdjacentHTML('beforeend', '<span class="new">NEW</span>');
-  name.insertAdjacentHTML('beforeend', ` <span class="muted">rendered ${f.time}</span>`);
   const audio = document.createElement('audio');
   audio.controls = true; audio.preload = 'none';
   audio.src = '/f/' + encodeURIComponent(relPath(f.name));
+  const label = document.createElement('span');
+  label.textContent = f.name;
+  const del = document.createElement('button');
+  del.className = 'del';
+  del.textContent = '\u{1F5D1}';
+  del.title = 'delete this track AND its .flp project (both go to the Trash)';
+  del.onclick = async () => {
+    if (!confirm(`Delete "${f.name}" AND its FL Studio project file?\n` +
+                 'Both are moved to the Trash.')) return;
+    try {
+      const r = await (await fetch('/delete?name=' + encodeURIComponent(f.name) +
+                                   '&dir=' + encodeURIComponent(cur),
+                                   {method: 'POST'})).json();
+      if (!r.ok) { alert(r.error); return; }
+      div.remove();
+    } catch (e) {}
+  };
+  const edit = document.createElement('button');
+  edit.className = 'edit';
+  edit.textContent = '✏️';
+  edit.title = 'rename this track and its .flp project';
+  edit.onclick = async () => {
+    const stem = f.name.replace(/\.[^.]+$/, '');
+    const to = prompt('New name (renames the mp3 and the .flp project):', stem);
+    if (!to || to === stem) return;
+    try {
+      const r = await (await fetch('/rename?name=' + encodeURIComponent(f.name) +
+                                   '&dir=' + encodeURIComponent(cur) +
+                                   '&to=' + encodeURIComponent(to),
+                                   {method: 'POST'})).json();
+      if (!r.ok) { alert(r.error); return; }
+      known.delete(f.name);
+      known.add(r.name);
+      f.name = r.name;
+      label.textContent = r.name;
+      audio.src = '/f/' + encodeURIComponent(relPath(r.name));
+    } catch (e) {}
+  };
+  const name = document.createElement('div');
+  name.className = 'name';
+  name.append(star, dis, label);
+  if (!first) name.insertAdjacentHTML('beforeend', '<span class="new">NEW</span>');
+  name.insertAdjacentHTML('beforeend', ` <span class="muted">rendered ${f.time}</span>`);
+  name.append(del, edit);
   div.append(name, audio);
   return div;
 }

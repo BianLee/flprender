@@ -1,8 +1,9 @@
 # flprender
 
-![flprender demo](flpRender_demo.png)
+![flprender demo](demovid.gif)
 
-**[▶ Watch the demo video](demovid.mov)**
+**[▶ Full-quality demo video (with audio)](demovid.mov)** ·
+[screenshot](flpRender_demo.png)
 
 Batch-render every FL Studio project (`.flp`) under a folder to audio.
 
@@ -100,8 +101,14 @@ python3 ~/Desktop/flprender/flprender.py --serve --dest ~/Desktop/rendered_track
 It prints the URL (usually `http://localhost:8765/`; add `--port N` to pick a
 port). The page lists everything in the folder — ★ favorites first, then 👎
 delete-marked tracks, then the rest newest first — with in-browser playback, a
-1/2/3-column view menu, and auto-refresh as new files land. Stars and dislikes
-persist to `favorites.txt` / `dislikes.txt` in the folder. Ctrl+C stops it.
+1/2/3-column view menu, subfolder navigation (📁 rows + Up button), and
+auto-refresh as new files land. Stars and dislikes persist to
+`favorites.txt` / `dislikes.txt` per folder. Ctrl+C stops it.
+
+Each track also maps back to the `.flp` that produced it (recorded in
+`sources.json` at render time), so you can **manage projects from the player**:
+🗑 deletes the track *and* its `.flp` (both go to the Trash, after a
+confirmation), ✏️ renames both in one step. Listen, judge, prune.
 
 During a render run this same player starts automatically, so you only need
 this command when you want to browse or listen later.

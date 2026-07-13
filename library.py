@@ -1,9 +1,26 @@
-"""Project discovery, output naming, and the persistent skip list."""
+"""Project discovery, output naming, and persistent state files."""
 
+import json
 from pathlib import Path
 
 BACKUP_MARKERS = ("autosaved at", "overwritten at")
 SKIP_FILE = "skipped.txt"
+SOURCES_FILE = "sources.json"
+
+
+def read_sources(dest):
+    """Mapping of rendered filename -> absolute source .flp path."""
+    f = dest / SOURCES_FILE
+    if not f.exists():
+        return {}
+    try:
+        return json.loads(f.read_text())
+    except json.JSONDecodeError:
+        return {}
+
+
+def write_sources(dest, sources):
+    (dest / SOURCES_FILE).write_text(json.dumps(sources, indent=1, sort_keys=True))
 
 
 def find_projects(roots, include_backups):

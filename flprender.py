@@ -15,7 +15,7 @@ from pathlib import Path
 import flstudio
 from flp_parse import missing_samples
 from library import (SKIP_FILE, dest_basenames, find_projects, output_paths,
-                     read_skiplist, write_skiplist)
+                     read_skiplist, read_sources, write_skiplist, write_sources)
 from player import start_player
 from rendering import gui_export, render
 
@@ -182,6 +182,12 @@ def main():
 
     def dest_paths(flp):
         return [dest / f"{names[flp]}.{f}" for f in formats]
+
+    sources = read_sources(dest)
+    for flp in projects:
+        for f in formats:
+            sources[f"{names[flp]}.{f}"] = str(flp)
+    write_sources(dest, sources)
 
     rendered_index = {}
     for p in dest.rglob("*"):

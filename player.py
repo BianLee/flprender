@@ -8,10 +8,22 @@ import time
 import urllib.parse
 from pathlib import Path
 
+from library import read_sources, write_sources
+
 PAGE = Path(__file__).parent / "player.html"
 AUDIO_EXTS = (".mp3", ".wav", ".flac", ".ogg")
 FAV_FILE = "favorites.txt"
 DIS_FILE = "dislikes.txt"
+
+
+def trash(path):
+    """Move a file to the user's Trash (recoverable, never destroyed)."""
+    target = Path.home() / ".Trash" / path.name
+    n = 1
+    while target.exists():
+        target = Path.home() / ".Trash" / f"{path.stem} {n}{path.suffix}"
+        n += 1
+    path.rename(target)
 
 
 class PlayerHandler(http.server.SimpleHTTPRequestHandler):
@@ -40,7 +52,7 @@ class PlayerHandler(http.server.SimpleHTTPRequestHandler):
 
     def do_POST(self):
         parsed = urllib.parse.urlparse(self.path)
-        if parsed.path not in ("/fav", "/dislike"):
+        if parsed.path not in ("/fav", "/dislike", "/delete", "/rename"):
             self.send_error(404)
             return
         q = urllib.parse.parse_qs(parsed.query)
@@ -48,6 +60,12 @@ class PlayerHandler(http.server.SimpleHTTPRequestHandler):
         folder = self.resolve_dir(q.get("dir", [""])[0])
         if not name or "/" in name or folder is None:
             self.send_error(400)
+            return
+        if parsed.path == "/delete":
+            self.handle_delete(folder, name)
+            return
+        if parsed.path == "/rename":
+            self.handle_rename(folder, name, q.get("to", [""])[0])
             return
         with self.marks_lock:
             favs = self.read_marks(folder, FAV_FILE)
@@ -67,6 +85,83 @@ class PlayerHandler(http.server.SimpleHTTPRequestHandler):
             self.write_marks(folder, FAV_FILE, favs)
             self.write_marks(folder, DIS_FILE, dis)
         self.send_json({"fav": name in favs, "dislike": name in dis})
+
+    def unmark(self, folder, name):
+        with self.marks_lock:
+            for fname in (FAV_FILE, DIS_FILE):
+                marks = self.read_marks(folder, fname)
+                if name in marks:
+                    marks.discard(name)
+                    self.write_marks(folder, fname, marks)
+
+    def rename_mark(self, folder, old, new):
+        with self.marks_lock:
+            for fname in (FAV_FILE, DIS_FILE):
+                marks = self.read_marks(folder, fname)
+                if old in marks:
+                    marks.discard(old)
+                    marks.add(new)
+                    self.write_marks(folder, fname, marks)
+
+    def handle_delete(self, folder, name):
+        audio = folder / name
+        if not audio.is_file() or audio.suffix.lower() not in AUDIO_EXTS:
+            self.send_json({"ok": False, "error": "file not found"})
+            return
+        dest = Path(self.dest)
+        sources = read_sources(dest)
+        flp_path = sources.get(name)
+        flp = Path(flp_path) if flp_path else None
+        trash(audio)
+        flp_note = "no source .flp recorded for this file"
+        if flp is not None:
+            if flp.is_file():
+                trash(flp)
+                flp_note = f"moved to Trash with {flp.name}"
+            else:
+                flp_note = f"source .flp already gone ({flp})"
+            sources.pop(name, None)
+            write_sources(dest, sources)
+        self.unmark(folder, name)
+        self.send_json({"ok": True, "note": flp_note})
+
+    def handle_rename(self, folder, name, to):
+        to = to.strip().strip(".")
+        for ext in AUDIO_EXTS + (".flp",):
+            if to.lower().endswith(ext):
+                to = to[: -len(ext)]
+        if not to or "/" in to or ":" in to:
+            self.send_json({"ok": False, "error": "invalid name"})
+            return
+        audio = folder / name
+        if not audio.is_file() or audio.suffix.lower() not in AUDIO_EXTS:
+            self.send_json({"ok": False, "error": "file not found"})
+            return
+        new_audio = folder / (to + audio.suffix)
+        if new_audio.exists():
+            self.send_json({"ok": False, "error": f"{new_audio.name} already exists"})
+            return
+        dest = Path(self.dest)
+        sources = read_sources(dest)
+        flp_path = sources.get(name)
+        flp = Path(flp_path) if flp_path else None
+        if flp is not None and flp.is_file():
+            new_flp = flp.parent / (to + ".flp")
+            if new_flp.exists():
+                self.send_json({"ok": False, "error": f"{new_flp.name} already exists "
+                                                      "next to the project"})
+                return
+            flp.rename(new_flp)
+            sources.pop(name, None)
+            sources[new_audio.name] = str(new_flp)
+            flp_note = f"project renamed to {new_flp.name}"
+        else:
+            sources.pop(name, None)
+            flp_note = "no source .flp recorded — renamed the audio only"
+        audio.rename(new_audio)
+        write_sources(dest, sources)
+        self.rename_mark(folder, name, new_audio.name)
+        self.send_json({"ok": True, "name": new_audio.name, "note": flp_note})
 
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
