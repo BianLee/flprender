@@ -1,2 +1,3 @@
-__pycache__
-__pycache__/flprender.cpython-311.pyc
+__pycache__/
+*.pyc
+.DS_Store
