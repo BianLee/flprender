@@ -1,11 +1,9 @@
-# flprender
+<h1 align="center">flprender</h1>
+<p align="center">Batch-render every FL Studio project on your Mac to audio — then listen, star, and prune from a local web player</p>
 
-![flprender demo](demovid.gif)
-
-**[▶ Full-quality demo video (with audio)](demovid.mov)** ·
-[screenshot](flpRender_demo.png)
-
-Batch-render every FL Studio project (`.flp`) under a folder to audio.
+<p align="center">
+  <img src="./demoPic.png" alt="flprender demo" width="720" />
+</p>
 
 ## Getting started (this is the normal way to use it)
 
