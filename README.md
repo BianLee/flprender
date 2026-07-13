@@ -9,20 +9,32 @@ Batch-render every FL Studio project (`.flp`) under a folder to audio.
 
 ## Getting started (this is the normal way to use it)
 
-Double-click a launcher in this folder — no terminal needed:
+Double-click **`FLP Render.app`** (or `Render Beats.command`, which opens it).
+It's a native macOS app: pick your projects folder and output folder with
+normal folder dialogs, choose format / FL version / render mode, hit
+**Start Rendering**, and watch progress in the window. The web player starts
+automatically — the **Open Player** button shows it in your browser.
 
-- **`Render Beats.command`** — opens the **FLP Render app**: pick your projects
-  folder and output folder with normal macOS folder dialogs, choose format /
-  FL version / render mode, hit **Start Rendering**, and watch progress in the
-  window. The web player starts automatically (button in the app opens it).
-- **`Open Player.command`** — just opens the web player for
-  `~/Desktop/rendered_tracks` in your browser, to listen to what's already
-  rendered. No rendering.
+To just listen to what's already rendered (no rendering), double-click
+**`Open Player.command`** — it serves `~/Desktop/rendered_tracks` and opens
+the player page.
 
-First double-click on a fresh Mac may show a security prompt (right-click →
-Open to get past Gatekeeper). Requires `python3` (macOS offers to install its
-developer tools automatically if missing) and, for mp3, `lame`
-(`brew install lame`).
+First launch on a fresh Mac may show a security prompt (right-click → Open to
+get past Gatekeeper).
+
+## Requirements
+
+- **macOS 13+** and **FL Studio** installed in `/Applications` (any recent
+  version; the newest is used by default).
+- **`python3`** — the app is a native Swift front-end, but the render engine
+  is Python. macOS offers to install its developer tools automatically the
+  first time if missing.
+- **`lame`** (`brew install lame`) — only needed for mp3 output; wav/flac/ogg
+  work without it.
+- The prebuilt `FLP Render.app` binary is Intel (x86_64); Apple Silicon Macs
+  run it via Rosetta, or rebuild it natively in one line:
+  `swiftc -O -parse-as-library gui-swift/FLPRender.swift -o "FLP Render.app/Contents/MacOS/FLPRender"`
+- The `.app` must stay in this folder — it drives `flprender.py` beside it.
 
 ## Render modes
 
@@ -166,6 +178,18 @@ this command when you want to browse or listen later.
   on screen for its dialog; there's no CLI flag to suppress that.
 - **Quality:** headless = draft quality (see the two-modes note above). Use GUI
   mode for anything you need at full quality.
+
+## Project layout
+
+- `FLP Render.app` + `gui-swift/FLPRender.swift` — native macOS front-end
+- `flprender.py` — CLI entry point and run orchestration
+- `flprender_gui.py` — legacy tkinter front-end (same features, kept as a
+  fallback)
+- `flstudio.py` — FL installation discovery and process control
+- `flp_parse.py` — binary `.flp` parsing / missing-sample detection
+- `rendering.py` — render passes, stall & hang handling, stem cleanup
+- `library.py` — project discovery, output naming, skip list, source mapping
+- `player.py` + `player.html` — the localhost web player
 
 ## Why the symlink dance in the code
 

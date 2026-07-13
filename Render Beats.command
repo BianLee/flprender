@@ -1,4 +1,4 @@
 #!/bin/bash
-# Double-click to open the FLP Render app (GUI).
+# Double-click to open the FLP Render app.
 cd "$(dirname "$0")"
-exec python3 flprender_gui.py
+exec open "FLP Render.app"
