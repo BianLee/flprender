@@ -25,6 +25,8 @@ func findCLI() -> String {
 }
 
 final class RenderController: ObservableObject {
+    static let shared = RenderController()
+
     @Published var src: String
     @Published var dest: String = NSHomeDirectory() + "/Desktop/rendered_tracks"
     @Published var mode = "headless"
@@ -40,11 +42,36 @@ final class RenderController: ObservableObject {
     let flApps = installedFLApps()
     private var process: Process?
     private var stdinPipe: Pipe?
+    private var serveProcess: Process?
+    private var serveDest = ""
 
     init() {
         let defaultSrc = NSHomeDirectory() + "/Desktop/FL Studio Projects"
         src = FileManager.default.fileExists(atPath: defaultSrc) ? defaultSrc : ""
         flApp = installedFLApps().first ?? ""
+        ensurePlayer()
+    }
+
+    func ensurePlayer() {
+        guard !dest.isEmpty else { return }
+        if serveDest == dest, let p = serveProcess, p.isRunning { return }
+        serveProcess?.terminate()
+        try? FileManager.default.createDirectory(atPath: dest,
+                                                 withIntermediateDirectories: true)
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        p.arguments = ["python3", findCLI(), "--serve", "--dest", dest,
+                       "--port", "8765"]
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        try? p.run()
+        serveProcess = p
+        serveDest = dest
+    }
+
+    func shutdown() {
+        if let p = process, p.isRunning { p.terminate() }
+        if let p = serveProcess, p.isRunning { p.terminate() }
     }
 
     func start() {
@@ -57,6 +84,7 @@ final class RenderController: ObservableObject {
             status = "pick an output folder first"
             return
         }
+        ensurePlayer()
         var args = ["python3", "-u", findCLI(), src,
                     "--dest", dest, "--format", format, "--mode", mode]
         if !flApp.isEmpty { args += ["--fl-app", flApp] }
@@ -156,7 +184,7 @@ struct FolderRow: View {
 }
 
 struct ContentView: View {
-    @StateObject var c = RenderController()
+    @ObservedObject var c = RenderController.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -227,8 +255,20 @@ struct ContentView: View {
     }
 }
 
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationWillTerminate(_ notification: Notification) {
+        RenderController.shared.shutdown()
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        true
+    }
+}
+
 @main
 struct FLPRenderApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
+
     var body: some Scene {
         WindowGroup("FLP Render") {
             ContentView()

@@ -26,6 +26,8 @@ class App:
     def __init__(self, root):
         self.root = root
         self.proc = None
+        self.serve_proc = None
+        self.serve_dest = None
         root.title("FLP Render")
         root.minsize(560, 420)
 
@@ -91,6 +93,21 @@ class App:
         ttk.Label(frm, textvariable=self.status, foreground="#666").pack(anchor="w", pady=(6, 0))
 
         root.protocol("WM_DELETE_WINDOW", self.on_close)
+        self.ensure_player()
+
+    def ensure_player(self):
+        dest = self.dest.get().strip()
+        if not dest:
+            return
+        if self.serve_dest == dest and self.serve_proc and self.serve_proc.poll() is None:
+            return
+        if self.serve_proc and self.serve_proc.poll() is None:
+            self.serve_proc.terminate()
+        Path(dest).mkdir(parents=True, exist_ok=True)
+        self.serve_proc = subprocess.Popen(
+            [sys.executable, str(CLI), "--serve", "--dest", dest, "--port", "8765"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.serve_dest = dest
 
     def pick_src(self):
         d = filedialog.askdirectory(title="Folder with your .flp projects",
@@ -120,6 +137,7 @@ class App:
         if not dest:
             messagebox.showerror("FLP Render", "Pick an output folder first.")
             return
+        self.ensure_player()
         cmd = [sys.executable, "-u", str(CLI), src, "--dest", dest,
                "--format", self.fmt.get(), "--mode", self.mode.get()]
         if self.fl_app.get():
@@ -177,6 +195,8 @@ class App:
             if not messagebox.askyesno("FLP Render", "A render is running. Stop it and quit?"):
                 return
             self.stop()
+        if self.serve_proc and self.serve_proc.poll() is None:
+            self.serve_proc.terminate()
         self.root.destroy()
 
 
