@@ -7,9 +7,9 @@ import flstudio
 
 SAMPLE_PATH_EVENT = 196
 
-PATH_MACROS = {
-    "%FLStudioFactoryData%": flstudio.app_path + "/Contents/Resources/FL",
-}
+
+def path_macros():
+    return {"%FLStudioFactoryData%": flstudio.app_path + "/Contents/Resources/FL"}
 
 
 def events(data):
@@ -39,6 +39,8 @@ def events(data):
                 if not b & 0x80:
                     break
             payload = data[pos:pos + size]; pos += size
+        if pos > end:
+            raise ValueError("truncated FLP file")
         yield eid, payload
 
 
@@ -47,6 +49,7 @@ def missing_samples(flp):
     try:
         data = flp.read_bytes()
         missing, seen = [], set()
+        macros = path_macros()
         for eid, payload in events(data):
             if eid != SAMPLE_PATH_EVENT:
                 continue
@@ -58,7 +61,7 @@ def missing_samples(flp):
                 continue
             seen.add(p)
             expanded = p
-            for macro, root in PATH_MACROS.items():
+            for macro, root in macros.items():
                 expanded = expanded.replace(macro, root)
             if expanded.startswith("%"):
                 continue

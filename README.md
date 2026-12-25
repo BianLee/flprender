@@ -127,14 +127,23 @@ this command when you want to browse or listen later.
 
 - Default output is **mp3**. Everything is collected into the destination
   folder you choose, named after the project (`feb2.mp3`); when two projects
-  share a name, the project's folder is prefixed (`jul4__beat.mp3`).
+  share a name, the project's folder is prefixed (`jul4__beat.mp3`). A project
+  keeps the name it was first rendered under, and never takes a name that
+  belongs to a different project.
   Use `--format wav` (or `flac`, `ogg`) to change format.
 - A project whose audio is already newer than its `.flp` is skipped, so
   re-running resumes where it left off. `--force` re-renders everything.
 - **Split mixer tracks:** if a project has that export option saved, FL writes a
   stem per mixer insert (`_Insert 1`…, `_Current`, `_Master`). The tool keeps
-  `_Master` (the full mixdown) as the single `song.mp3` and deletes the stems.
+  `_Master` (the full mixdown) as the single `song.mp3` and drops the stems.
   Pass `--keep-stems` to move them into a `song_stems/` folder instead.
+- **Your project folders are left alone.** Headless mode renders a temporary
+  copy of each `.flp` in a private folder under `/tmp`, so FL never overwrites
+  an export you saved next to the project. In GUI mode you export next to the
+  project yourself; the tool waits for the file to finish, then collects it.
+- If FL crashes partway, the render is retried. If it crashes every time, the
+  track is kept only when there is no earlier one, and listed at the end as
+  one to check.
 - FL's auto-backups (`Backup/` folders, "autosaved"/"overwritten" files) are
   skipped unless you pass `--include-backups`.
 - Projects render one at a time. Headless mode gives each a 5-minute hard
@@ -171,9 +180,15 @@ this command when you want to browse or listen later.
   delete the file.
 - **Missing plugins / load stalls:** missing *plugins* can't be pre-scanned the
   same way. If FL stalls at load (idle CPU, no output for ~40s), the tool kills
-  it and lists the project under "stalled at load, likely missing plugin".
+  it and lists the project under "stalled at load, often a missing plugin".
+  Stalls are remembered in `skipped.txt` only if something else rendered in the
+  same run; if everything stalls, the problem is FL and not your projects.
   These aren't retried — the failure is deterministic. FL may briefly surface
   on screen for its dialog; there's no CLI flag to suppress that.
+- **AirPods and other Bluetooth headsets:** if one is the Mac's microphone
+  input, FL opens with a sample-rate warning and waits for a click, so hidden
+  renders would all stall. The tool checks for this and tells you to pick
+  another input in System Settings > Sound > Input.
 - **Quality:** headless = draft quality (see the two-modes note above). Use GUI
   mode for anything you need at full quality.
 
@@ -189,9 +204,15 @@ this command when you want to browse or listen later.
 - `library.py` — project discovery, output naming, skip list, source mapping
 - `player.py` + `player.html` — the localhost web player
 
-## Why the symlink dance in the code
+## Why projects are staged in /tmp
 
-FL Studio's CLI argument parser breaks on paths containing spaces (e.g.
-`FL Studio Projects`). Each project is reached through a temporary space-free
-symlink in `/tmp`. Sample references still resolve because the symlink points at
-the real project directory.
+FL writes its output next to the project it opens, and its CLI argument parser
+breaks on paths containing spaces (e.g. `FL Studio Projects`). So each headless
+render opens a copy of the `.flp`, with a space-free name, in a temporary
+folder. The project's neighbouring files are symlinked beside the copy, so
+samples stored in the project folder still resolve.
+
+## Tests
+
+`python3 -m unittest discover tests` runs the suite. It uses a stand-in for FL
+Studio, so FL doesn't need to be installed and is never launched.
