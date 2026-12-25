@@ -10,9 +10,10 @@
 
 const MAX_DEPTH = 8, MAX_CONTROLS = 400
 const CONTROLS = ['AXButton', 'AXCheckBox', 'AXTextField', 'AXRadioButton', 'AXStaticText']
+const IDENTIFIED = ['AXButton', 'AXTextField'], VALUED = ['AXCheckBox', 'AXTextField']
 // file lists and menus: slow to read, and nothing here needs them
 const SKIP = ['AXOutline', 'AXTable', 'AXBrowser', 'AXList', 'AXToolbar', 'AXMenuButton',
-  'AXPopUpButton', 'AXTextArea', 'AXScrollBar', 'AXImage']
+  'AXPopUpButton', 'AXTextArea', 'AXScrollBar', 'AXImage', 'AXRuler', 'AXColorWell']
 
 function attempt(f, fallback) {
   try { const v = f(); return v === undefined ? fallback : v } catch (e) { return fallback }
@@ -49,13 +50,13 @@ function describe(els, path) {
   const names = each(els, roles.length, e => e.name())
   const labels = each(els, roles.length, e => e.description())
   return roles.map((role, i) => {
-    const at = path.concat(i), wanted = CONTROLS.includes(role)
+    const at = path.concat(i)
     return {
       path: at.join('.'),
       role: role,
       name: String(names[i] || labels[i] || ''),
-      id: wanted ? String(attempt(() => els[i].attributes.byName('AXIdentifier').value(), '') || '') : '',
-      value: wanted ? plain(attempt(() => els[i].value(), null)) : null,
+      id: IDENTIFIED.includes(role) ? String(attempt(() => els[i].attributes.byName('AXIdentifier').value(), '') || '') : '',
+      value: VALUED.includes(role) ? plain(attempt(() => els[i].value(), null)) : null,
     }
   })
 }

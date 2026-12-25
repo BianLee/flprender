@@ -16,7 +16,7 @@ import flstudio
 DRIVER = Path(__file__).with_name("fl_driver.js")
 SHORTCUTS = {"wav": "command", "mp3": "command,shift"}  # with R; FL has none for flac/ogg
 LOAD_TIMEOUT = 180
-DIALOG_TIMEOUT = 20
+DIALOG_TIMEOUT = 30
 SHORTCUT_EVERY = 10
 SETTLED_CHECKS = 3
 IDLE_CPU = 40.0

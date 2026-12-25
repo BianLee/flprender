@@ -162,7 +162,7 @@ class Driver(unittest.TestCase):
             def traced(*args):
                 start = time.time()
                 result = drive(*args)
-                print(f"{time.time() - start:.1f}s {args} {json.dumps(result)[:3000]}")
+                print(f"{time.time() - start:.1f}s {args[0]}")
                 return result
             with mock.patch.object(autoexport, "drive", traced):
                 autoexport.drive("state", pid)
