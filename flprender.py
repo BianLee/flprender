@@ -278,6 +278,11 @@ def main():
         sys.exit("FL Studio is currently running — close it first so the batch "
                  "renderer doesn't fight with your session.")
 
+    if mode == "headless":
+        problem = flstudio.input_problem()
+        if problem:
+            sys.exit(f"error: {problem}")
+
     # let a Stop from the app unwind normally, so staging folders are removed
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
 
@@ -288,6 +293,7 @@ def main():
 
     rendered = 0
     blocked = []
+    unrecorded = []  # stalls not yet in skipped.txt; see below
     user_skipped = []
     failures = []
     suspects = []
@@ -323,9 +329,16 @@ def main():
                 write_skiplist(dest, skiplist)
         elif status == "blocked":
             print(f"SKIPPED — {msg}")
+            problem = flstudio.input_problem() if mode == "headless" else None
+            if problem:
+                print(f"\nstopping: {problem}")
+                break
             blocked.append((flp, msg))
-            skiplist.add(str(flp))
-            write_skiplist(dest, skiplist)
+            unrecorded.append(str(flp))
+            if not rendered and len(blocked) == 3:
+                print("\nEvery project so far has stalled, so the cause is probably FL "
+                      "itself, not these projects.\nOpen FL Studio by hand and check "
+                      "for a message at startup.\n")
         elif status == "suspect":
             print(f"CHECK THIS ONE — {msg}")
             suspects.append((flp, msg))
@@ -336,6 +349,13 @@ def main():
             print(f"FAILED ({msg})")
             failures.append((flp, msg))
 
+        # A stall counts against a project only once FL has rendered something,
+        # so a problem with FL itself doesn't get good projects skipped forever.
+        if rendered and unrecorded:
+            skiplist.update(unrecorded)
+            write_skiplist(dest, skiplist)
+            unrecorded = []
+
     print(f"\nrendered {rendered}/{len(todo)}")
     if sample_issues and not args.render_anyway:
         print(f"\nskipped — missing samples, found by pre-scan ({len(sample_issues)}):")
@@ -344,7 +364,7 @@ def main():
             for p in miss:
                 print(f"      missing: {p}")
     if blocked:
-        print(f"\nskipped — stalled at load, likely missing plugin ({len(blocked)}):")
+        print(f"\nskipped — stalled at load, often a missing plugin ({len(blocked)}):")
         for flp, _ in blocked:
             print(f"  {flp}")
     if user_skipped:

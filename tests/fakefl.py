@@ -12,6 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import flstudio  # noqa: E402
 import rendering  # noqa: E402
 
+real_input_problem = flstudio.input_problem
+
 SCRIPT = """#!/bin/sh
 # usage: -R <project.flp> -E<format>
 base="${2%.flp}"; fmt="${3#-E}"
@@ -77,6 +79,7 @@ class FakeFLCase(unittest.TestCase):
         exe.chmod(0o755)
         for p in (mock.patch.object(flstudio, "PROCESS_NAME", name),
                   mock.patch.object(flstudio, "app_path", str(app)),
+                  mock.patch.object(flstudio, "input_problem", return_value=None),
                   mock.patch.object(rendering, "CHECK_EVERY", 0.05),
                   mock.patch.dict(os.environ, HOME=str(self.home),
                                   FAKE_LOG=str(self.log), FAKE_MODE="")):

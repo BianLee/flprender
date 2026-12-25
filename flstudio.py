@@ -1,10 +1,12 @@
 """FL Studio installation discovery and process control (macOS)."""
 
+import json
 import subprocess
 import time
 from pathlib import Path
 
 PROCESS_NAME = "OsxFL"
+MIN_INPUT_RATE = 44100
 
 
 def installed_apps():
@@ -30,6 +32,31 @@ def set_app_path(path):
 
 def binary():
     return f"{app_path}/Contents/MacOS/{PROCESS_NAME}"
+
+
+def input_problem():
+    """Why the default microphone would stall FL, or None if it looks fine.
+
+    Bluetooth headsets run their microphone at 16 or 24 kHz. FL then opens with
+    a "sample rate couldn't be set" warning and waits for a click, which nobody
+    can give it while it is hidden.
+    """
+    try:
+        r = subprocess.run(["system_profiler", "-json", "SPAudioDataType"],
+                           capture_output=True, text=True, timeout=20)
+        groups = json.loads(r.stdout)["SPAudioDataType"]
+        for device in (d for g in groups for d in g.get("_items", [])):
+            if device.get("coreaudio_default_audio_input_device") != "spaudio_yes":
+                continue
+            rate = float(device["coreaudio_device_srate"])
+            if rate < MIN_INPUT_RATE:
+                return (f"the Mac's microphone input is \"{device['_name']}\" at "
+                        f"{rate:.0f} Hz, which FL Studio can't use. It would stop at a "
+                        "warning on every project. Disconnect it, or choose another "
+                        "input in System Settings > Sound > Input, then run again.")
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        pass
+    return None
 
 
 def is_running():

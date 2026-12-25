@@ -180,9 +180,15 @@ this command when you want to browse or listen later.
   delete the file.
 - **Missing plugins / load stalls:** missing *plugins* can't be pre-scanned the
   same way. If FL stalls at load (idle CPU, no output for ~40s), the tool kills
-  it and lists the project under "stalled at load, likely missing plugin".
+  it and lists the project under "stalled at load, often a missing plugin".
+  Stalls are remembered in `skipped.txt` only if something else rendered in the
+  same run; if everything stalls, the problem is FL and not your projects.
   These aren't retried — the failure is deterministic. FL may briefly surface
   on screen for its dialog; there's no CLI flag to suppress that.
+- **AirPods and other Bluetooth headsets:** if one is the Mac's microphone
+  input, FL opens with a sample-rate warning and waits for a click, so hidden
+  renders would all stall. The tool checks for this and tells you to pick
+  another input in System Settings > Sound > Input.
 - **Quality:** headless = draft quality (see the two-modes note above). Use GUI
   mode for anything you need at full quality.
 

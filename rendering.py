@@ -22,6 +22,7 @@ STALL_WINDOW = 20
 STALL_CPU = 40.0
 CHECK_EVERY = 2
 CRASH_REPORT_GRACE = 1
+STALLED = "stalled at load (FL is probably waiting on a message, often a missing plugin)"
 
 
 @contextlib.contextmanager
@@ -132,7 +133,7 @@ def render_pass(flp, fmt, timeout, hidden):
                         idle_since = now
                     elif now - idle_since > STALL_WINDOW:
                         finish(proc)
-                        return "blocked", "blocked at load (missing plugin/sample)"
+                        return "blocked", STALLED
                 else:
                     idle_since = None
             if now - start > timeout:
@@ -141,7 +142,7 @@ def render_pass(flp, fmt, timeout, hidden):
                 if files:
                     return "error", f"timed out after {timeout}s while writing {fmt}"
                 if idle:
-                    return "blocked", "blocked at load (missing plugin/sample)"
+                    return "blocked", STALLED
                 return "error", f"timed out after {timeout}s while still busy"
             if files:
                 stable = now - max(p.stat().st_mtime for p in files)
