@@ -11,3 +11,5 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 -m unittest discover -v tests
+      - name: app compiles
+        run: swiftc -O -parse-as-library gui-swift/FLPRender.swift -o "$RUNNER_TEMP/FLPRender"

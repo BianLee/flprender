@@ -111,6 +111,9 @@ final class RenderController: ObservableObject {
         p.terminationHandler = { [weak self] proc in
             DispatchQueue.main.async {
                 out.fileHandleForReading.readabilityHandler = nil
+                // starting a new batch ends the old one; its exit must not
+                // mark the new one as stopped
+                guard self?.process === proc else { return }
                 self?.running = false
                 self?.status = proc.terminationStatus == 0
                     ? "finished" : "stopped (exit \(proc.terminationStatus))"
