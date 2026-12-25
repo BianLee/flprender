@@ -64,6 +64,17 @@ def is_running():
     return r.returncode == 0
 
 
+def wait_started(timeout):
+    """Process id of FL once it is running, or None on timeout."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        r = subprocess.run(["pgrep", "-x", PROCESS_NAME], capture_output=True, text=True)
+        if r.stdout.split():
+            return int(r.stdout.split()[0])
+        time.sleep(0.1)
+    return None
+
+
 def cpu_percent():
     """Total CPU% across FL processes; a render pegs this, a stuck dialog idles."""
     r = subprocess.run(["pgrep", "-x", PROCESS_NAME], capture_output=True, text=True)

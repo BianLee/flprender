@@ -1,4 +1,4 @@
-"""Rendering passes: headless FL launches, stall/hang handling, stem cleanup."""
+"""Rendering passes: headless and full-quality FL launches, stall/hang handling, stem cleanup."""
 
 import contextlib
 import glob
@@ -12,6 +12,7 @@ import time
 import uuid
 from pathlib import Path
 
+import autoexport
 import flstudio
 from library import trash
 
@@ -82,6 +83,13 @@ def save_stems(stems, prefix, flp):
     return f"split render: kept _Master, moved {len(stems)} stems to {stem_dir.name}/"
 
 
+def settled(files, now):
+    """Whether FL has finished writing: untouched for a while, and FL is idle."""
+    stable = now - max(p.stat().st_mtime for p in files)
+    return stable > HANG_GRACE or (stable > DONE_STABLE
+                                   and flstudio.cpu_percent() < STALL_CPU)
+
+
 def finish(proc):
     """Kill FL and reap the launcher."""
     flstudio.kill(proc)
@@ -144,12 +152,9 @@ def render_pass(flp, fmt, timeout, hidden):
                 if idle:
                     return "blocked", STALLED
                 return "error", f"timed out after {timeout}s while still busy"
-            if files:
-                stable = now - max(p.stat().st_mtime for p in files)
-                if stable > HANG_GRACE or (stable > DONE_STABLE
-                                           and flstudio.cpu_percent() < STALL_CPU):
-                    finish(proc)
-                    return "ok", "rendered (FL hung after finishing and was killed)"
+            if files and settled(files, now):
+                finish(proc)
+                return "ok", "rendered (FL hung after finishing and was killed)"
     except BaseException:
         finish(proc)
         raise
@@ -166,13 +171,55 @@ def render_pass(flp, fmt, timeout, hidden):
     return "error", f"FL {'crashed' if crashed else 'exited'} but produced no {fmt} file"
 
 
-def render(flp, outputs, timeout, hidden=True, keep_stems=False, accept_suspect=False):
+def auto_pass(flp, fmt, timeout):
+    """One FL launch exporting one format at full quality, through FL's own dialog.
+
+    Same statuses as render_pass. FL stays open after an export, so the render is
+    over once the file has stopped growing and FL is idle. `timeout` limits how
+    long the file may go without growing, since high-quality renders can be slow.
+    """
+    if not flstudio.wait_closed(10):
+        flstudio.kill()
+    subprocess.run(["open", "-a", flstudio.app_path, str(flp)], capture_output=True)
+    try:
+        pid = flstudio.wait_started(30)
+        if not pid:
+            return "error", "FL Studio didn't start"
+        try:
+            autoexport.start_export(flp, fmt, pid)
+        except autoexport.ExportError as e:
+            if not flstudio.is_running():
+                return "error", "FL crashed before exporting"
+            return ("blocked" if e.blocked else "error"), str(e)
+
+        progress = time.time()
+        while True:
+            files = written_files(flp, fmt)
+            if not flstudio.is_running():
+                if pick_mixdown(flp, fmt, files)[0]:
+                    return "suspect", f"FL crashed; the {fmt} may be cut short"
+                return "error", f"FL crashed but produced no {fmt} file"
+            now = time.time()
+            progress = max([progress, *(p.stat().st_mtime for p in files)])
+            if pick_mixdown(flp, fmt, files)[0] and settled(files, now):
+                return "ok", "rendered"
+            if now - progress > timeout:
+                return "error", f"no progress on the {fmt} for {timeout}s"
+            time.sleep(CHECK_EVERY)
+    finally:
+        flstudio.kill()
+
+
+def render(flp, outputs, timeout, hidden=True, keep_stems=False, accept_suspect=False,
+           full_quality=False):
     """Render one project. Returns (status, seconds, message).
 
     `outputs` maps each format to its final path. Nothing outside the staging
     folder is touched until every format has rendered. A "suspect" render is
     delivered only with accept_suspect and never over an existing track;
     otherwise it is reported as an error.
+
+    With full_quality FL is on screen and its Export dialog is driven for us.
 
     Only one format per FL launch (multi-format renders hang FL); mp3 is
     derived from the wav with lame when both are requested.
@@ -192,7 +239,10 @@ def render(flp, outputs, timeout, hidden=True, keep_stems=False, accept_suspect=
     try:
         with staged(flp) as copy:
             for fmt in fl_formats:
-                status, msg = render_pass(copy, fmt, timeout, hidden)
+                if full_quality:
+                    status, msg = auto_pass(copy, fmt, timeout)
+                else:
+                    status, msg = render_pass(copy, fmt, timeout, hidden)
                 if status == "suspect":
                     suspect = True
                 elif status != "ok":
@@ -253,9 +303,7 @@ def gui_export(flp, outputs, keep_stems, poll_timeout):
             written = [p for group in files.values() for p in group]
             if all(pick_mixdown(flp, f, files[f])[0] for f in outputs):
                 # the file appears when the export starts, so wait for it to settle
-                stable = now - max(p.stat().st_mtime for p in written)
-                if stable > HANG_GRACE or (stable > DONE_STABLE
-                                           and flstudio.cpu_percent() < STALL_CPU):
+                if settled(written, now):
                     break
             if now - start > poll_timeout and not written:
                 flstudio.kill()

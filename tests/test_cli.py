@@ -107,6 +107,15 @@ class Cli(fakefl.FakeFLCase):
                 self.run_cli(self.projects)
         self.assertEqual(self.launches(), 0)
 
+    def test_automatic_mode_checks_format_and_permission_first(self):
+        flp = fakefl.make_flp(self.projects / "a.flp")
+        with self.assertRaisesRegex(SystemExit, "can't export flac"):
+            self.run_cli("--mode", "auto", "--format", "flac", flp)
+        with mock.patch.object(flprender.autoexport, "permission_problem", return_value="perm"):
+            with self.assertRaisesRegex(SystemExit, "perm"):
+                self.run_cli("--mode", "auto", flp)
+        self.assertEqual(self.launches(), 0)
+
     def test_input_rate_is_read_from_the_default_microphone(self):
         def check(rate):
             items = [{"_name": "Speakers", "coreaudio_device_srate": 8000},

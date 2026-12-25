@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """GUI front-end for flprender: folder pickers, options, live progress log.
 
-Runs flprender.py headless or assisted under the hood, so all behavior
+Runs flprender.py headless, automatic or assisted under the hood, so all behavior
 (pre-scan, skip list, stall detection, web player) matches the CLI.
 """
 
@@ -54,6 +54,9 @@ class App:
         ttk.Radiobutton(modes, variable=self.mode, value="headless",
                         text="Fast (headless) — FL stays hidden, fully automatic, "
                              "draft quality").pack(anchor="w")
+        ttk.Radiobutton(modes, variable=self.mode, value="auto",
+                        text="Full quality (automatic) — FL opens each project and "
+                             "is exported for you; mp3/wav only").pack(anchor="w")
         ttk.Radiobutton(modes, variable=self.mode, value="gui",
                         text="Full quality (assisted) — FL opens each project; "
                              "you do File → Export with HQ on").pack(anchor="w")

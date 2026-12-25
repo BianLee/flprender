@@ -36,20 +36,27 @@ get past Gatekeeper).
 
 ## Render modes
 
-When rendering, you choose one of two modes:
+When rendering, you choose one of three modes:
 
 - **Headless** — FL runs hidden and renders every project automatically, one at
   a time, no clicking. Fast and unattended. Uses FL's command-line render, which
   **cannot** enable "HQ for all plugins", so some projects have mild
   aliasing/crackle. This is *preview/reference* quality — great for cataloging
   which project sounds like what.
+- **Automatic full quality** (`--mode auto`) — FL opens each project on screen
+  and the tool presses the Export buttons for you, with "HQ for all plugins" on.
+  mp3 and wav only. It works on a temporary copy, and refuses to export if it
+  can't confirm the HQ setting. FL must stay in front, so don't use the Mac
+  meanwhile. macOS asks for Accessibility permission (and Automation, for System
+  Events) for the app you start it from: FLP Render or your terminal. Rebuilding
+  the app can make macOS ask again.
 - **GUI (assisted)** — FL opens each project on screen so you can export at full
   quality with "HQ for all plugins" on (identical to a normal manual export).
   You click File → Export for each one; the tool manages the queue, skips
   finished projects, collapses split-mixer stems, and auto-advances when it sees
   the output file. Slower and needs you at the machine, but full quality.
 
-> **Why two modes?** FL's high-quality plugin rendering ("HQ for all plugins")
+> **Why not just headless?** FL's high-quality plugin rendering ("HQ for all plugins")
 > is a toggle that only exists in the Export *dialog*. The command-line render
 > has no dialog and no flag for it, so headless renders are inherently
 > draft-quality. Matching a manual export requires driving the GUI. (Verified by
@@ -78,6 +85,7 @@ python3 flprender.py ~/Desktop/"FL Studio Projects"
 
 # Force a mode without the prompt
 python3 flprender.py --mode headless ~/Desktop/"FL Studio Projects"
+python3 flprender.py --mode auto ~/Desktop/"FL Studio Projects"
 python3 flprender.py --mode gui ~/Desktop/"FL Studio Projects"
 
 # See what would be rendered without doing it
@@ -189,8 +197,8 @@ this command when you want to browse or listen later.
   input, FL opens with a sample-rate warning and waits for a click, so hidden
   renders would all stall. The tool checks for this and tells you to pick
   another input in System Settings > Sound > Input.
-- **Quality:** headless = draft quality (see the two-modes note above). Use GUI
-  mode for anything you need at full quality.
+- **Quality:** headless = draft quality (see the note above). Use automatic
+  full quality or GUI mode for anything you need at full quality.
 
 ## Project layout
 
@@ -201,6 +209,8 @@ this command when you want to browse or listen later.
 - `flstudio.py` — FL installation discovery and process control
 - `flp_parse.py` — binary `.flp` parsing / missing-sample detection
 - `rendering.py` — render passes, stall & hang handling, stem cleanup
+- `autoexport.py` + `fl_driver.js` — presses FL's Export buttons (automatic full
+  quality)
 - `library.py` — project discovery, output naming, skip list, source mapping
 - `player.py` + `player.html` — the localhost web player
 

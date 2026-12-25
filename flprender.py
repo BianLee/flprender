@@ -12,6 +12,7 @@ import sys
 import time
 from pathlib import Path
 
+import autoexport
 import flstudio
 from flp_parse import missing_samples
 from library import (AUDIO_EXTS, SKIP_FILE, dest_basenames, find_projects,
@@ -31,14 +32,19 @@ How should these projects be rendered?
       so some projects will have mild aliasing/crackle. Great for cataloging
       which project sounds like what. No clicking required.
 
-  [2] GUI (full quality, assisted)
+  [2] Automatic full quality
+      FL opens each project on screen and this tool presses the Export buttons
+      for you, with "HQ for all plugins" on. mp3 and wav only. Don't use the
+      Mac meanwhile: FL has to stay in front. macOS asks once for permission.
+
+  [3] GUI (full quality, assisted)
       FL opens each project on screen so it can export at full quality with
       "HQ for all plugins" on (matches a normal manual export). You click
       File -> Export for each one; the tool manages the queue, skips finished
       ones, collapses split-mixer stems, and moves to the next automatically
       when it detects the file. Slower and needs you at the machine.
 
-Choose 1 or 2: """
+Choose 1, 2 or 3: """
 
 PRESCAN_NOTE = """\
 note: the pre-scan only sees audio files loaded into sampler/audio-clip
@@ -84,8 +90,10 @@ def choose_mode():
         if choice == "1":
             return "headless"
         if choice == "2":
+            return "auto"
+        if choice == "3":
             return "gui"
-        print("  please type 1 or 2.\n")
+        print("  please type 1, 2 or 3.\n")
 
 
 def parse_args():
@@ -124,8 +132,9 @@ def parse_args():
                     help="FL Studio version to render with — a name like "
                          "'FL Studio 21' or a full .app path (default: newest installed)")
     ap.add_argument("--visible", action="store_true", help="let the FL window show (debugging)")
-    ap.add_argument("--mode", choices=["ask", "headless", "gui"], default="ask",
+    ap.add_argument("--mode", choices=["ask", "headless", "auto", "gui"], default="ask",
                     help="headless = fast/lower quality automated render; "
+                         "auto = full quality, pressing FL's Export buttons for you; "
                          "gui = full-quality assisted export; ask = prompt (default)")
     return ap.parse_args()
 
@@ -274,12 +283,20 @@ def main():
 
     mode = args.mode if args.mode != "ask" else choose_mode()
 
+    if mode == "auto":
+        unsupported = [f for f in formats if f not in autoexport.SHORTCUTS]
+        if unsupported:
+            sys.exit(f"error: automatic full quality can't export {', '.join(unsupported)}; "
+                     "use wav or mp3, or --mode gui")
+
     if flstudio.is_running():
         sys.exit("FL Studio is currently running — close it first so the batch "
                  "renderer doesn't fight with your session.")
 
-    if mode == "headless":
+    if mode != "gui":
         problem = flstudio.input_problem()
+        if not problem and mode == "auto":
+            problem = autoexport.permission_problem()
         if problem:
             sys.exit(f"error: {problem}")
 
@@ -310,7 +327,8 @@ def main():
                     time.sleep(3)
                 status, secs, msg = render(flp, outputs, args.timeout,
                                            hidden=not args.visible, keep_stems=args.keep_stems,
-                                           accept_suspect=attempt == args.retries)
+                                           accept_suspect=attempt == args.retries,
+                                           full_quality=mode == "auto")
                 if status != "error":
                     break
 
@@ -329,7 +347,7 @@ def main():
                 write_skiplist(dest, skiplist)
         elif status == "blocked":
             print(f"SKIPPED — {msg}")
-            problem = flstudio.input_problem() if mode == "headless" else None
+            problem = flstudio.input_problem() if mode != "gui" else None
             if problem:
                 print(f"\nstopping: {problem}")
                 break

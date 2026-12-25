@@ -199,6 +199,8 @@ struct ContentView: View {
             Picker("", selection: $c.mode) {
                 Text("Fast (headless) — FL stays hidden, fully automatic, draft quality")
                     .tag("headless")
+                Text("Full quality (automatic) — FL opens each project and is exported for you; mp3/wav only")
+                    .tag("auto")
                 Text("Full quality (assisted) — FL opens each project; you do File → Export with HQ on")
                     .tag("gui")
             }
