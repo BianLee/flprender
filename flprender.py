@@ -7,15 +7,15 @@ files go, and headless vs assisted mode. See README.md.
 
 import argparse
 import os
-import shutil
+import signal
 import sys
 import time
 from pathlib import Path
 
 import flstudio
 from flp_parse import missing_samples
-from library import (SKIP_FILE, dest_basenames, find_projects, output_paths,
-                     read_skiplist, read_sources, write_skiplist, write_sources)
+from library import (AUDIO_EXTS, SKIP_FILE, dest_basenames, find_projects,
+                     locked_sources, read_skiplist, read_sources, write_skiplist)
 from player import start_player
 from rendering import gui_export, render
 
@@ -153,6 +153,39 @@ def serve_only(args):
         return
 
 
+def prescan(projects):
+    """Missing samples per affected project."""
+    print(f"pre-scanning {len(projects)} projects for missing samples ... ",
+          end="", flush=True)
+    issues, unreadable = {}, []
+    for flp in projects:
+        miss = missing_samples(flp)
+        if miss is None:
+            unreadable.append(flp)
+        elif miss:
+            issues[flp] = miss
+    print(f"{len(issues)} with missing samples")
+    if unreadable:
+        print(f"could not check {len(unreadable)} (damaged or unsupported .flp):")
+        for flp in unreadable:
+            print(f"  {flp}")
+    print(PRESCAN_NOTE)
+    return issues, unreadable
+
+
+def check_only(args):
+    projects = list(find_projects(args.roots or choose_roots(), args.include_backups))
+    if not projects:
+        sys.exit("no .flp files found")
+    issues, unreadable = prescan(projects)
+    for flp, miss in issues.items():
+        print(f"{flp}")
+        for p in miss:
+            print(f"    missing: {p}")
+    if not issues and not unreadable:
+        print("all sample references resolve — no problems found")
+
+
 def main():
     args = parse_args()
 
@@ -161,15 +194,20 @@ def main():
     if bad or not formats:
         sys.exit(f"error: invalid format(s): {', '.join(bad) or '(none)'}")
 
-    if args.fl_app:
-        resolve_fl_app(args.fl_app)
-    if not Path(flstudio.app_path).exists():
-        sys.exit("error: no FL Studio installation found in /Applications")
-    print(f"rendering with {Path(flstudio.app_path).stem}")
-
     if args.serve:
         serve_only(args)
         return
+
+    if args.fl_app:
+        resolve_fl_app(args.fl_app)
+
+    if args.check:
+        check_only(args)
+        return
+
+    if not Path(flstudio.app_path).exists():
+        sys.exit("error: no FL Studio installation found in /Applications")
+    print(f"rendering with {Path(flstudio.app_path).stem}")
 
     roots = args.roots or choose_roots()
     projects = list(find_projects(roots, args.include_backups))
@@ -178,66 +216,47 @@ def main():
 
     dest = Path(args.dest or choose_dest())
     dest.mkdir(parents=True, exist_ok=True)
-    names = dest_basenames(projects)
-
-    def dest_paths(flp):
-        return [dest / f"{names[flp]}.{f}" for f in formats]
-
     sources = read_sources(dest)
-    for flp in projects:
-        for f in formats:
-            sources[f"{names[flp]}.{f}"] = str(flp)
-    write_sources(dest, sources)
+    names = dest_basenames(projects, sources)
 
     rendered_index = {}
     for p in dest.rglob("*"):
-        if p.is_file() and p.suffix.lower() in (".mp3", ".wav", ".flac", ".ogg"):
+        if p.suffix.lower() in AUDIO_EXTS and p.is_file():
             m = p.stat().st_mtime
             if m > rendered_index.get(p.name, 0):
                 rendered_index[p.name] = m
 
-    todo, skipped = [], 0
+    todo, skipped, moved = [], 0, {}
     for flp in projects:
         outs = [f"{names[flp]}.{f}" for f in formats]
         if not args.force and all(rendered_index.get(o, 0) >= flp.stat().st_mtime for o in outs):
             skipped += 1
+            moved.update((o, str(flp)) for o in outs
+                         if o in sources and not Path(sources[o]).exists())
         else:
             todo.append(flp)
 
-    if args.limit is not None:
-        todo = todo[:args.limit]
-
     print(f"{len(projects)} projects found, {skipped} already rendered, {len(todo)} to render\n")
+
+    skiplist = read_skiplist(dest)
+    prior = [f for f in todo if str(f) in skiplist]
+    if prior and args.retry_skipped:
+        print(f"retrying {len(prior)} projects from skipped.txt\n")
+    elif prior:
+        print(f"skipping {len(prior)} projects listed in {dest / SKIP_FILE}")
+        print("(retry them with --retry-skipped, or edit that file)\n")
+        todo = [f for f in todo if str(f) not in skiplist]
+
+    if moved and not args.dry_run:
+        with locked_sources(dest) as current:
+            current.update(moved)
+
     if args.dry_run:
-        for flp in todo:
+        for flp in todo[:args.limit]:
             print(f"  {flp}")
         return
 
-    if not todo:
-        return
-
-    sample_issues = {}
-    scan_targets = projects if args.check else todo
-    print(f"pre-scanning {len(scan_targets)} projects for missing samples ... ",
-          end="", flush=True)
-    for flp in scan_targets:
-        miss = missing_samples(flp)
-        if miss:
-            sample_issues[flp] = miss
-    print(f"{len(sample_issues)} with missing samples")
-    print(PRESCAN_NOTE)
-
-    if args.check:
-        for flp, miss in sample_issues.items():
-            print(f"{flp}")
-            for p in miss:
-                print(f"    missing: {p}")
-        if not sample_issues:
-            print("all sample references resolve — no problems found")
-        return
-
-    skiplist = read_skiplist(dest)
-
+    sample_issues = prescan(todo)[0] if todo else {}
     if sample_issues and not args.render_anyway:
         print(f"skipping {len(sample_issues)} projects with missing samples "
               "(render them anyway with --render-anyway):")
@@ -248,17 +267,7 @@ def main():
         write_skiplist(dest, skiplist)
         todo = [f for f in todo if f not in sample_issues]
 
-    if args.retry_skipped:
-        prior = [f for f in todo if str(f) in skiplist]
-        if prior:
-            print(f"retrying {len(prior)} projects from skipped.txt\n")
-    else:
-        prior = [f for f in todo if str(f) in skiplist]
-        if prior:
-            print(f"skipping {len(prior)} projects listed in {dest / SKIP_FILE}")
-            print("(retry them with --retry-skipped, or edit that file)\n")
-            todo = [f for f in todo if str(f) not in skiplist]
-
+    todo = todo[:args.limit]
     if not todo:
         print("nothing left to render")
         return
@@ -269,6 +278,9 @@ def main():
         sys.exit("FL Studio is currently running — close it first so the batch "
                  "renderer doesn't fight with your session.")
 
+    # let a Stop from the app unwind normally, so staging folders are removed
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+
     url = start_player(dest, args.port)
     if url:
         print(f"🎧 player: {url}  (open in your browser — new renders appear "
@@ -278,29 +290,34 @@ def main():
     blocked = []
     user_skipped = []
     failures = []
+    suspects = []
     for i, flp in enumerate(todo, 1):
         print(f"[{i}/{len(todo)}] {flp.name} ... ", end="", flush=True)
+        outputs = {f: dest / f"{names[flp]}.{f}" for f in formats}
         if mode == "gui":
-            status, msg = gui_export(flp, formats, args.keep_stems, args.timeout)
+            status, msg = gui_export(flp, outputs, args.keep_stems, args.timeout)
             secs = 0
         else:
             for attempt in range(1 + args.retries):
                 if attempt:
                     print(f"retry {attempt} ... ", end="", flush=True)
                     time.sleep(3)
-                status, secs, msg = render(flp, formats, args.timeout,
-                                           hidden=not args.visible, keep_stems=args.keep_stems)
-                if status in ("ok", "blocked"):
+                status, secs, msg = render(flp, outputs, args.timeout,
+                                           hidden=not args.visible, keep_stems=args.keep_stems,
+                                           accept_suspect=attempt == args.retries)
+                if status != "error":
                     break
+
+        if status in ("ok", "suspect") and flp.exists():
+            with locked_sources(dest) as sources:
+                for out in outputs.values():
+                    sources[out.name] = str(flp)
 
         if status == "ok":
             rendered += 1
             extra = f" [{msg}]" if msg and msg not in ("ok", "exported") else ""
             timing = f" in {secs:.0f}s" if secs else ""
             print(f"done{timing}{extra}")
-            for src, out in zip(output_paths(flp, formats), dest_paths(flp)):
-                if src.exists():
-                    shutil.move(str(src), str(out))
             if str(flp) in skiplist:
                 skiplist.discard(str(flp))
                 write_skiplist(dest, skiplist)
@@ -309,13 +326,15 @@ def main():
             blocked.append((flp, msg))
             skiplist.add(str(flp))
             write_skiplist(dest, skiplist)
+        elif status == "suspect":
+            print(f"CHECK THIS ONE — {msg}")
+            suspects.append((flp, msg))
         elif status == "skipped":
             print("skipped")
             user_skipped.append(flp)
         else:
             print(f"FAILED ({msg})")
             failures.append((flp, msg))
-        time.sleep(1)
 
     print(f"\nrendered {rendered}/{len(todo)}")
     if sample_issues and not args.render_anyway:
@@ -332,6 +351,10 @@ def main():
         print(f"\nskipped by you ({len(user_skipped)}):")
         for flp in user_skipped:
             print(f"  {flp}")
+    if suspects:
+        print(f"\nFL crashed while rendering, listen before trusting ({len(suspects)}):")
+        for flp, msg in suspects:
+            print(f"  {flp}\n    -> {msg}")
     if failures:
         print(f"\nfailures ({len(failures)}):")
         for flp, msg in failures:

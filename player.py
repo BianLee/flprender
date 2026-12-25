@@ -8,22 +8,12 @@ import time
 import urllib.parse
 from pathlib import Path
 
-from library import read_sources, write_sources
+from library import AUDIO_EXTS, locked_sources, source_key, trash
 
 PAGE = Path(__file__).parent / "player.html"
-AUDIO_EXTS = (".mp3", ".wav", ".flac", ".ogg")
 FAV_FILE = "favorites.txt"
 DIS_FILE = "dislikes.txt"
-
-
-def trash(path):
-    """Move a file to the user's Trash (recoverable, never destroyed)."""
-    target = Path.home() / ".Trash" / path.name
-    n = 1
-    while target.exists():
-        target = Path.home() / ".Trash" / f"{path.stem} {n}{path.suffix}"
-        n += 1
-    path.rename(target)
+LOCAL_HOSTS = ("localhost", "127.0.0.1")
 
 
 class PlayerHandler(http.server.SimpleHTTPRequestHandler):
@@ -33,8 +23,17 @@ class PlayerHandler(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
+    def is_local_page(self):
+        """Reject other websites: a rebound DNS name fails the Host check, and a
+        cross-site POST can't carry the custom header without a CORS preflight,
+        which this server never grants."""
+        host = urllib.parse.urlsplit("//" + self.headers.get("Host", "")).hostname
+        if host not in LOCAL_HOSTS:
+            return False
+        return self.command != "POST" or self.headers.get("X-Flprender") == "1"
+
     def resolve_dir(self, dir_param):
-        rel = Path(urllib.parse.unquote(dir_param or ""))
+        rel = Path(dir_param or "")
         if rel.is_absolute() or ".." in rel.parts:
             return None
         p = Path(self.dest) / rel
@@ -50,7 +49,13 @@ class PlayerHandler(http.server.SimpleHTTPRequestHandler):
         (folder / fname).write_text(
             "\n".join(sorted(marks)) + "\n" if marks else "")
 
+    def do_HEAD(self):
+        self.send_error(405)
+
     def do_POST(self):
+        if not self.is_local_page():
+            self.send_error(403)
+            return
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path not in ("/fav", "/dislike", "/delete", "/rename"):
             self.send_error(404)
@@ -109,21 +114,20 @@ class PlayerHandler(http.server.SimpleHTTPRequestHandler):
             self.send_json({"ok": False, "error": "file not found"})
             return
         dest = Path(self.dest)
-        sources = read_sources(dest)
-        flp_path = sources.get(name)
-        flp = Path(flp_path) if flp_path else None
-        trash(audio)
-        flp_note = "no source .flp recorded for this file"
-        if flp is not None:
-            if flp.is_file():
+        with locked_sources(dest) as sources:
+            key = source_key(dest, audio, sources)
+            flp = Path(sources[key]) if key else None
+            trash(audio)
+            if flp is None:
+                note = "no source .flp recorded for this file"
+            elif flp.is_file():
                 trash(flp)
-                flp_note = f"moved to Trash with {flp.name}"
+                note = f"moved to Trash with {flp.name}"
             else:
-                flp_note = f"source .flp already gone ({flp})"
-            sources.pop(name, None)
-            write_sources(dest, sources)
+                note = f"source .flp already gone ({flp})"
+            sources.pop(key, None)
         self.unmark(folder, name)
-        self.send_json({"ok": True, "note": flp_note})
+        self.send_json({"ok": True, "note": note})
 
     def handle_rename(self, folder, name, to):
         to = to.strip().strip(".")
@@ -138,32 +142,42 @@ class PlayerHandler(http.server.SimpleHTTPRequestHandler):
             self.send_json({"ok": False, "error": "file not found"})
             return
         new_audio = folder / (to + audio.suffix)
-        if new_audio.exists():
+        if new_audio.exists() and not new_audio.samefile(audio):
             self.send_json({"ok": False, "error": f"{new_audio.name} already exists"})
             return
         dest = Path(self.dest)
-        sources = read_sources(dest)
-        flp_path = sources.get(name)
-        flp = Path(flp_path) if flp_path else None
-        if flp is not None and flp.is_file():
-            new_flp = flp.parent / (to + ".flp")
-            if new_flp.exists():
-                self.send_json({"ok": False, "error": f"{new_flp.name} already exists "
-                                                      "next to the project"})
-                return
-            flp.rename(new_flp)
-            sources.pop(name, None)
-            sources[new_audio.name] = str(new_flp)
-            flp_note = f"project renamed to {new_flp.name}"
-        else:
-            sources.pop(name, None)
-            flp_note = "no source .flp recorded — renamed the audio only"
-        audio.rename(new_audio)
-        write_sources(dest, sources)
+        with locked_sources(dest) as sources:
+            key = source_key(dest, audio, sources)
+            flp = Path(sources[key]) if key else None
+            if flp is not None and flp.is_file():
+                new_flp = flp.parent / (to + ".flp")
+                if new_flp.exists() and not new_flp.samefile(flp):
+                    self.send_json({"ok": False, "error": f"{new_flp.name} already exists "
+                                                          "next to the project"})
+                    return
+                flp.rename(new_flp)
+                try:
+                    audio.rename(new_audio)
+                except OSError:
+                    new_flp.rename(flp)
+                    raise
+                sources.pop(key)
+                for k, v in sources.items():
+                    if v == str(flp):
+                        sources[k] = str(new_flp)
+                sources[new_audio.relative_to(dest).as_posix()] = str(new_flp)
+                note = f"project renamed to {new_flp.name}"
+            else:
+                audio.rename(new_audio)
+                sources.pop(key, None)
+                note = "no source .flp recorded — renamed the audio only"
         self.rename_mark(folder, name, new_audio.name)
-        self.send_json({"ok": True, "name": new_audio.name, "note": flp_note})
+        self.send_json({"ok": True, "name": new_audio.name, "note": note})
 
     def do_GET(self):
+        if not self.is_local_page():
+            self.send_error(403)
+            return
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
         if path == "/":
@@ -231,7 +245,13 @@ class PlayerHandler(http.server.SimpleHTTPRequestHandler):
                 if s and e:
                     end = min(int(e), size - 1)
             except ValueError:
-                pass
+                start, end = 0, size - 1
+            if start >= size or end < start:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
             self.send_response(206)
             self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
         else:

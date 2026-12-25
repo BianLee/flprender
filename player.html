@@ -199,6 +199,9 @@ const ICONS = {
   pause: '<svg class="pause-ic" viewBox="0 0 24 24" fill="currentColor" stroke="none"><rect x="5" y="3" width="5" height="18" rx="1"/><rect x="14" y="3" width="5" height="18" rx="1"/></svg>',
 };
 
+// The server refuses changes without this header, so other sites can't send them.
+const POST = {method: 'POST', headers: {'X-Flprender': '1'}};
+
 let known = new Set(), first = true, pinned = 0, cur = '';
 let nowPlaying = null, trackCount = 0;
 
@@ -224,8 +227,13 @@ function nav(dir) {
   document.getElementById('dirs').innerHTML = '';
   document.getElementById('list').innerHTML = '';
   document.getElementById('crumb').hidden = !cur;
-  document.getElementById('where').innerHTML =
-    cur ? '/ <b>' + cur.split('/').join('</b> / <b>') + '</b>' : '';
+  const where = document.getElementById('where');
+  where.textContent = '';
+  for (const part of cur ? cur.split('/') : []) {
+    const b = document.createElement('b');
+    b.textContent = part;
+    where.append(' / ', b);
+  }
   refreshNow();
 }
 
@@ -253,7 +261,8 @@ function iconButton(cls, icon, title) {
 function makeDirRow(name) {
   const div = document.createElement('div');
   div.className = 'dirrow';
-  div.innerHTML = `${ICONS.folder}<span>${name}</span>${ICONS.chevron}`;
+  div.innerHTML = `${ICONS.folder}<span></span>${ICONS.chevron}`;
+  div.querySelector('span').textContent = name;
   div.onclick = () => nav(relPath(name));
   return div;
 }
@@ -272,7 +281,7 @@ function makeRow(f) {
   const toggle = (endpoint) => async () => {
     try {
       apply(await (await fetch(endpoint + '?name=' + encodeURIComponent(f.name) +
-                               '&dir=' + encodeURIComponent(cur), {method: 'POST'})).json());
+                               '&dir=' + encodeURIComponent(cur), POST)).json());
     } catch (e) {}
   };
   star.onclick = toggle('/fav');
@@ -288,7 +297,7 @@ function makeRow(f) {
     if (!confirm(`Delete "${f.name}" AND its FL Studio project file?\nBoth are moved to the Trash.`)) return;
     try {
       const r = await (await fetch('/delete?name=' + encodeURIComponent(f.name) +
-                                   '&dir=' + encodeURIComponent(cur), {method: 'POST'})).json();
+                                   '&dir=' + encodeURIComponent(cur), POST)).json();
       if (!r.ok) { alert(r.error); return; }
       if (nowPlaying === audio) nowPlaying = null;
       div.remove();
@@ -312,7 +321,7 @@ function makeRow(f) {
       try {
         const r = await (await fetch('/rename?name=' + encodeURIComponent(f.name) +
                                      '&dir=' + encodeURIComponent(cur) +
-                                     '&to=' + encodeURIComponent(to), {method: 'POST'})).json();
+                                     '&to=' + encodeURIComponent(to), POST)).json();
         if (!r.ok) { alert(r.error); input.focus(); return; }
         known.delete(f.name);
         known.add(r.name);
