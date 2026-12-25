@@ -3,13 +3,16 @@
 //   trusted [prompt]           may this process control the screen?
 //   state <pid>                windows and their controls, as JSON
 //   key <pid> <char> [mods]    shortcut, e.g. key 123 r command,shift
-//   type <pid> <text>
 //   enter <pid>
 //   set <pid> <path> <text>    put text in a field
 //   press <pid> <path>         click a control
 // A <path> is what `state` reported for a control: window index, then child indexes.
 
 const MAX_DEPTH = 8, MAX_CONTROLS = 400
+const CONTROLS = ['AXButton', 'AXCheckBox', 'AXTextField', 'AXRadioButton', 'AXStaticText']
+// file lists and menus: slow to read, and nothing here needs them
+const SKIP = ['AXOutline', 'AXTable', 'AXBrowser', 'AXList', 'AXToolbar', 'AXMenuButton',
+  'AXPopUpButton', 'AXTextArea', 'AXScrollBar', 'AXImage']
 
 function attempt(f, fallback) {
   try { const v = f(); return v === undefined ? fallback : v } catch (e) { return fallback }
@@ -29,36 +32,53 @@ function processFor(pid) {
   return found[0]
 }
 
-function describe(el, path) {
-  return {
-    path: path.join('.'),
-    role: attempt(() => el.role(), ''),
-    name: String(attempt(() => el.name(), '') || attempt(() => el.description(), '') || ''),
-    id: String(attempt(() => el.attributes.byName('AXIdentifier').value(), '') || ''),
-    value: attempt(() => {
-      const v = el.value()
-      return ['string', 'number', 'boolean'].includes(typeof v) ? v : null
-    }, null),
-  }
+function plain(v) {
+  return ['string', 'number', 'boolean'].includes(typeof v) ? v : null
+}
+
+// Every property read is a slow round trip, so ask for all children at once.
+// That fails if any one child lacks the property; then ask one by one.
+function each(els, count, read) {
+  const all = attempt(() => read(els), null)
+  if (Array.isArray(all) && all.length === count) return all
+  return Array.from({length: count}, (_, i) => attempt(() => read(els[i]), null))
+}
+
+function describe(els, path) {
+  const roles = attempt(() => els.role(), [])
+  const names = each(els, roles.length, e => e.name())
+  const labels = each(els, roles.length, e => e.description())
+  return roles.map((role, i) => {
+    const at = path.concat(i), wanted = CONTROLS.includes(role)
+    return {
+      path: at.join('.'),
+      role: role,
+      name: String(names[i] || labels[i] || ''),
+      id: wanted ? String(attempt(() => els[i].attributes.byName('AXIdentifier').value(), '') || '') : '',
+      value: wanted ? plain(attempt(() => els[i].value(), null)) : null,
+    }
+  })
 }
 
 function collect(el, path, out) {
-  if (path.length > MAX_DEPTH || out.length >= MAX_CONTROLS) return
-  attempt(() => el.uiElements(), []).forEach((child, i) => {
+  if (path.length > MAX_DEPTH) return
+  for (const child of attempt(() => describe(el.uiElements, path), [])) {
     if (out.length >= MAX_CONTROLS) return
-    const at = path.concat(i)
-    out.push(describe(child, at))
-    collect(child, at, out)
-  })
+    out.push(child)
+    if (!CONTROLS.includes(child.role) && !SKIP.includes(child.role)) {
+      const i = Number(child.path.split('.').pop())
+      collect(el.uiElements[i], path.concat(i), out)
+    }
+  }
 }
 
 function state(proc) {
   return {
     front: attempt(() => proc.frontmost(), false),
-    windows: attempt(() => proc.windows(), []).map((w, i) => {
+    windows: attempt(() => describe(proc.windows, []), []).map((w, i) => {
       const controls = []
-      collect(w, [i], controls)
-      return Object.assign(describe(w, [i]), {controls: controls})
+      collect(proc.windows[i], [i], controls)
+      return Object.assign(w, {controls: controls})
     }),
   }
 }
@@ -88,7 +108,6 @@ function run(argv) {
       focus(proc)
       events.keystroke(args[0], {using: (args[1] || '').split(',').filter(Boolean).map(m => m + ' down')})
       break
-    case 'type': focus(proc); events.keystroke(args[0]); break
     case 'enter': focus(proc); events.keyCode(36); break
     case 'set': resolve(proc, args[0]).value = args[1]; break
     case 'press': resolve(proc, args[0]).actions.byName('AXPress').perform(); break

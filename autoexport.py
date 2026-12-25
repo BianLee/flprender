@@ -122,22 +122,38 @@ def open_save_panel(pid, fmt):
         time.sleep(POLL)
 
 
-def choose_target(pid, panel, target):
-    """Point the save panel at `target`, whatever folder it opened in."""
+def folder_field(state):
+    """The path field of the save panel's "go to folder" sheet, or None."""
+    for w in state["windows"]:
+        field = find(w["controls"], "AXTextField", ids=("PathTextField",))
+        if field:
+            return field
+    return None
+
+
+def choose_target(pid, target):
+    """Point the open save panel at `target`, whatever folder it opened in.
+
+    Return is pressed only once the folder sheet is seen holding the right path:
+    in the save panel itself it would save to whichever folder is showing.
+    """
+    folder = str(target.parent)
     drive("key", pid, "g", "command,shift")
-    time.sleep(POLL)
-    drive("type", pid, target.parent)
-    time.sleep(POLL)
+    field = wait_for(pid, folder_field, "the save window didn't ask for a folder")
+    drive("set", pid, field["path"], folder)
+    wait_for(pid, lambda s: (f := folder_field(s)) and f["value"] == folder,
+             "couldn't enter the export folder")
     drive("enter", pid)
-    time.sleep(POLL)
-    panel = wait_for(pid, save_panel, "the save window closed unexpectedly")
+    panel = wait_for(pid, lambda s: not folder_field(s) and save_panel(s),
+                     "the save window didn't accept the folder")
     drive("set", pid, panel["name"]["path"], target.name)
     drive("press", pid, panel["save"]["path"])
 
 
 def start_export(flp, fmt, pid):
     """Take an opened project to the point where FL is rendering at full quality."""
-    choose_target(pid, open_save_panel(pid, fmt), flp.with_suffix("." + fmt))
+    open_save_panel(pid, fmt)
+    choose_target(pid, flp.with_suffix("." + fmt))
     dialog = wait_for(pid, render_dialog,
                       "FL's export settings can't be read, so \"HQ for all plugins\" "
                       "can't be confirmed")

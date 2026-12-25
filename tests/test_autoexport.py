@@ -1,7 +1,10 @@
 import json
+import os
 import shutil
 import subprocess
 import sys
+import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -22,7 +25,7 @@ class FakeScreen:
     def __init__(self, hq=True, hq_stuck=False, readable=True, loads=True, crash=False):
         self.hq, self.hq_stuck, self.readable = hq, hq_stuck, readable
         self.loads, self.crash = loads, crash
-        self.at, self.folder, self.typed, self.name = "main", None, None, None
+        self.at, self.folder, self.typed, self.name = "main", None, "", None
         self.running, self.keys, self.exported_with_hq = True, [], None
 
     def windows(self):
@@ -34,6 +37,9 @@ class FakeScreen:
             "render": [control("1.0", "AXButton", "Start"),
                        control("1.1", "AXCheckBox", "HQ for all plugins", value=int(self.hq))]
             if self.readable else [],
+            "folder": [control("1.0", "AXTextField", id="saveAsNameTextField"),
+                       control("1.1", "AXButton", "Save", id="OKButton"),
+                       control("1.2.0", "AXTextField", id="PathTextField", value=self.typed)],
         }[self.at]
         if self.at != "main":
             w.append(control("1", "AXWindow", self.at))
@@ -46,10 +52,13 @@ class FakeScreen:
             self.keys.append(args)
             if args[0] == "r" and self.loads:
                 self.at = "save"
-        elif command == "type":
-            self.typed = args[0]
+            elif args[0] == "g" and self.at == "save":
+                self.at = "folder"
         elif command == "enter":
-            self.folder = self.typed
+            assert self.at == "folder", "Return would save to the wrong folder"
+            self.folder, self.at = self.typed, "save"
+        elif command == "set" and args[0] == "1.2.0":
+            self.typed = args[1]
         elif command == "set":
             self.name = args[1]
         elif command == "press" and self.at == "save":
@@ -136,3 +145,32 @@ class Driver(unittest.TestCase):
                            capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIsInstance(json.loads(r.stdout), bool)
+
+    @unittest.skipUnless(os.environ.get("CI"), "takes over the screen")
+    def test_saves_through_a_real_save_panel(self):
+        self.assertTrue(autoexport.drive("trusted"), "no permission to control the screen")
+        subprocess.run(["defaults", "write", "com.apple.TextEdit",
+                        "NSShowAppCentricOpenPanelInsteadOfUntitledFile", "-bool", "false"])
+        subprocess.run(["open", "-a", "TextEdit"], check=True)
+        self.addCleanup(subprocess.run, ["pkill", "-x", "TextEdit"])
+        time.sleep(5)
+        pid = subprocess.check_output(["pgrep", "-x", "TextEdit"], text=True).split()[0]
+        with tempfile.TemporaryDirectory(dir="/tmp") as td:
+            target = Path(td).resolve() / "drivertest.rtf"
+            drive = autoexport.drive
+
+            def traced(*args):
+                start = time.time()
+                result = drive(*args)
+                print(f"{time.time() - start:.1f}s {args} {json.dumps(result)[:3000]}")
+                return result
+            with mock.patch.object(autoexport, "drive", traced):
+                autoexport.drive("state", pid)
+                autoexport.drive("key", pid, "s", "command")
+                autoexport.wait_for(pid, autoexport.save_panel, "no save panel")
+                autoexport.choose_target(pid, target)
+            for _ in range(50):
+                if target.exists():
+                    break
+                time.sleep(0.2)
+            self.assertTrue(target.exists(), list(Path(td).iterdir()))
